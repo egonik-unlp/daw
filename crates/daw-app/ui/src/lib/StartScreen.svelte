@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
 
   import { api, type AppState } from './api';
+  import { t } from './i18n/index.svelte';
+  import LanguageSelect from './LanguageSelect.svelte';
 
   let { onOpened }: { onOpened: (state: AppState) => void } = $props();
 
@@ -33,11 +35,11 @@
 </script>
 
 <main class="start">
-  <h1>Write a song</h1>
-  <p>A project is a folder that keeps everything in one place. It saves itself as you work.</p>
+  <h1>{t.startTitle}</h1>
+  <p>{t.startIntro}</p>
   <div class="actions">
-    <button class="primary" onclick={create}>New project…</button>
-    <button onclick={open}>Open project…</button>
+    <button class="primary" onclick={create}>{t.newProject}</button>
+    <button onclick={open}>{t.openProject}</button>
   </div>
 
   {#if error}
@@ -45,13 +47,16 @@
   {/if}
 
   {#if recent.length > 0}
-    <h2>Recent projects</h2>
+    <h2>{t.recentProjects}</h2>
     <ul>
       {#each recent as folder (folder)}
         <li><button class="link" onclick={() => attempt(() => api.openProject(folder))}>{folder}</button></li>
       {/each}
     </ul>
   {/if}
+  <div class="settings">
+    <LanguageSelect id="start-language" />
+  </div>
 </main>
 
 <style>
@@ -92,6 +97,11 @@
     background: var(--warning-bg);
     padding: 8px 12px;
     border-radius: 4px;
+  }
+
+  .settings {
+    margin-top: 28px;
+    color: var(--text-muted);
   }
 
   ul {

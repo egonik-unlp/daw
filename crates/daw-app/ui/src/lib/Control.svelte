@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type ParamDef } from './api';
   import AutomateButton from './AutomateButton.svelte';
+  import { t } from './i18n/index.svelte';
   import { positionOf, showValue, valueAtPosition } from './paramFormat';
   import { report, store } from './store.svelte';
 
@@ -48,8 +49,8 @@
       {track}
       setting={def.id}
       name={label ?? def.label}
-      text={compact ? 'Auto' : 'Automate'}
-      automatedText={compact ? 'Auto' : 'Automated'}
+      text={compact ? t.automateShort : t.automate}
+      automatedText={compact ? t.automateShort : t.automated}
     />
   </span>
   <label>
@@ -85,7 +86,7 @@
     {/if}
   </label>
   <span class="hint" id={hintId} role="tooltip">
-    {def.description} ({def.term}){automated ? ' Its lane decides this: open the lane to change it.' : ''}
+    {def.description} ({def.term}){automated ? t.laneDecides : ''}
   </span>
 </div>
 

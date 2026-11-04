@@ -5,6 +5,7 @@
   import AutomateButton from './AutomateButton.svelte';
   import Control from './Control.svelte';
   import EqGraph from './EqGraph.svelte';
+  import { num, t } from './i18n/index.svelte';
   import { report, store } from './store.svelte';
 
   /** What Mix adds to a track: its tone and how even its loudness is. */
@@ -16,12 +17,12 @@
   const REDUCING_FROM_DB = 0.1;
 
   const EQ_GROUPS = [
-    { name: 'Remove lows', ids: ['mix/eq.low_cut'] },
-    { name: 'Lows', ids: ['mix/eq.low_shelf.gain', 'mix/eq.low_shelf.freq'] },
-    { name: 'First band', ids: ['mix/eq.peak1.gain', 'mix/eq.peak1.freq', 'mix/eq.peak1.width'] },
-    { name: 'Second band', ids: ['mix/eq.peak2.gain', 'mix/eq.peak2.freq', 'mix/eq.peak2.width'] },
-    { name: 'Highs', ids: ['mix/eq.high_shelf.gain', 'mix/eq.high_shelf.freq'] },
-  ];
+    { key: 'lowCut', ids: ['mix/eq.low_cut'] },
+    { key: 'lows', ids: ['mix/eq.low_shelf.gain', 'mix/eq.low_shelf.freq'] },
+    { key: 'first', ids: ['mix/eq.peak1.gain', 'mix/eq.peak1.freq', 'mix/eq.peak1.width'] },
+    { key: 'second', ids: ['mix/eq.peak2.gain', 'mix/eq.peak2.freq', 'mix/eq.peak2.width'] },
+    { key: 'highs', ids: ['mix/eq.high_shelf.gain', 'mix/eq.high_shelf.freq'] },
+  ] as const;
   const COMPRESSOR = ['mix/comp.threshold', 'mix/comp.ratio', 'mix/comp.attack', 'mix/comp.release', 'mix/comp.makeup'];
 
   const track = $derived(store.currentTrack());
@@ -35,7 +36,7 @@
   const compBypassed = $derived(track ? store.param(track, 'mix/comp.bypass') >= 0.5 : true);
   const reducing = $derived(!compBypassed && reduction >= REDUCING_FROM_DB);
   const reductionText = $derived(
-    compBypassed ? 'Bypassed' : reducing ? `Turning down by ${reduction.toFixed(1)} dB` : 'Not turning anything down',
+    compBypassed ? t.bypassed : reducing ? t.turningDown(num(reduction, 1)) : t.notTurningDown,
   );
 
   const def = (id: string) => store.paramDefs.find((d) => d.id === id);
@@ -100,15 +101,15 @@
   });
 </script>
 
-<div class="panel" aria-label={`Mix of ${track?.name ?? 'this track'}`} role="region">
+<div class="panel" aria-label={t.mixOf(track?.name ?? t.thisTrack)} role="region">
   {#if track}
-    <section class="eq" aria-label="Tone (EQ)">
+    <section class="eq" aria-label={t.toneRegion}>
       <header>
         <div>
-          <h3>Tone <span class="term">EQ</span></h3>
-          <p>Makes parts of this track's sound louder or quieter.</p>
+          <h3>{t.tone} <span class="term">{t.eq}</span></h3>
+          <p>{t.toneIntro}</p>
         </div>
-        <span class="state">{eqBypassed ? 'Bypassed: your settings are kept' : 'Active'}</span>
+        <span class="state">{eqBypassed ? t.eqKept : t.active}</span>
         <span class="bypass">
           <button
             aria-pressed={eqBypassed}
@@ -116,20 +117,20 @@
             title={def('mix/eq.bypass')?.description}
             onclick={() => toggle('mix/eq.bypass', eqBypassed)}
           >
-            Bypass
+            {t.bypass}
           </button>
-          <AutomateButton track={track.id} setting="mix/eq.bypass" name="the EQ's bypass" />
+          <AutomateButton track={track.id} setting="mix/eq.bypass" name={t.eqBypassName} />
         </span>
       </header>
       <EqGraph track={track.id} {curve} {spectrum} bypassed={eqBypassed} />
       <div class="groups">
-        {#each EQ_GROUPS as group (group.name)}
+        {#each EQ_GROUPS as group (group.key)}
           <fieldset>
-            <legend>{group.name}</legend>
+            <legend>{t.eqGroups[group.key]}</legend>
             {#each group.ids as id (id)}
               {@const setting = def(id)}
               {#if setting}
-                <Control def={setting} track={track.id} lowest={id === 'mix/eq.low_cut' ? 'Off' : undefined} />
+                <Control def={setting} track={track.id} lowest={id === 'mix/eq.low_cut' ? t.off : undefined} />
               {/if}
             {/each}
           </fieldset>
@@ -137,11 +138,11 @@
       </div>
     </section>
 
-    <section class="compressor" aria-label="Evening out (compressor)">
+    <section class="compressor" aria-label={t.compRegion}>
       <header>
         <div>
-          <h3>Evening out <span class="term">Compressor</span></h3>
-          <p>Turns loud moments down, so loud and quiet notes end up closer together.</p>
+          <h3>{t.eveningOut} <span class="term">{t.compressor}</span></h3>
+          <p>{t.compIntro}</p>
         </div>
         <span class="bypass">
           <button
@@ -150,15 +151,15 @@
             title={def('mix/comp.bypass')?.description}
             onclick={() => toggle('mix/comp.bypass', compBypassed)}
           >
-            Bypass
+            {t.bypass}
           </button>
-          <AutomateButton track={track.id} setting="mix/comp.bypass" name="the compressor's bypass" />
+          <AutomateButton track={track.id} setting="mix/comp.bypass" name={t.compBypassName} />
         </span>
       </header>
       <div
         class="reduction"
         role="meter"
-        aria-label="How much the compressor is turning this track down"
+        aria-label={t.reductionLabel}
         aria-valuemin={0}
         aria-valuemax={REDUCTION_SHOWN_DB}
         aria-valuenow={compBypassed ? 0 : Math.min(reduction, REDUCTION_SHOWN_DB)}

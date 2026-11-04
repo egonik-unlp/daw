@@ -7,6 +7,8 @@ use std::sync::atomic::Ordering::Relaxed;
 
 use jack::{AudioOut, Client, ClientOptions, Control as JackControl, LatencyType, Port, PortFlags, ProcessScope};
 
+use daw_model::Message;
+
 use crate::Shared;
 use crate::cycle::Cycle;
 
@@ -75,8 +77,7 @@ pub fn prepare_process() {
     }
 }
 
-pub const STOPPED_MESSAGE: &str =
-    "Audio stopped because the audio server went away. You can keep writing. Reopen the app to hear your song.";
+pub const STOPPED_MESSAGE: Message = Message::AudioServerGone;
 
 /// The name PipeWire gives the default output's JACK ports. `None` if it can't be found, in which
 /// case the first hardware output is used.
@@ -109,19 +110,15 @@ pub struct Opened {
     client: Client,
 }
 
-/// Reaches the audio server. The error is meant to be shown to the user as it is.
-pub fn open() -> Result<Opened, String> {
-    let (client, _) = Client::new(CLIENT_NAME, ClientOptions::NO_START_SERVER).map_err(|e| {
-        format!(
-            "Audio is off: no audio server could be reached ({e}). \
-             You can keep writing. To hear your song, install `pipewire-jack` and reopen the app."
-        )
-    })?;
+/// Reaches the audio server. The error is meant to be shown to the user.
+pub fn open() -> Result<Opened, Message> {
+    let (client, _) = Client::new(CLIENT_NAME, ClientOptions::NO_START_SERVER)
+        .map_err(|e| Message::AudioNoServer { error: e.to_string() })?;
     Ok(Opened { client })
 }
 
-fn off(e: jack::Error) -> String {
-    format!("Audio is off: {e}")
+fn off(e: jack::Error) -> Message {
+    Message::AudioFailed { error: e.to_string() }
 }
 
 impl Opened {
@@ -130,7 +127,7 @@ impl Opened {
     }
 
     /// Registers the ports, starts the callback and connects to the default output.
-    pub fn start(self, cycle: Cycle, shared: Arc<Shared>) -> Result<Output, String> {
+    pub fn start(self, cycle: Cycle, shared: Arc<Shared>) -> Result<Output, Message> {
         let client = self.client;
         let out_l = client.register_port("out_l", AudioOut::default()).map_err(off)?;
         let out_r = client.register_port("out_r", AudioOut::default()).map_err(off)?;

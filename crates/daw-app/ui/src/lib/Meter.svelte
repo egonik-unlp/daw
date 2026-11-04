@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from './i18n/index.svelte';
   import { decibels } from './store.svelte';
 
   /** A level as a bar. Going over full scale is said in words, never only by colour. */
@@ -23,11 +24,11 @@
   aria-valuemin={0}
   aria-valuemax={1}
   aria-valuenow={fraction}
-  aria-valuetext={over ? `${decibels(level)}, has gone over full scale` : decibels(level)}
+  aria-valuetext={over ? t.wentOver(decibels(level)) : decibels(level)}
 >
   <div class="bar" class:hot style:transform={`scaleX(${fraction})`}></div>
   <div class="mark" style:left={`${fullScale * 100}%`}></div>
-  {#if over}<span class="over">OVER</span>{/if}
+  {#if over}<span class="over">{t.over}</span>{/if}
 </div>
 
 <style>

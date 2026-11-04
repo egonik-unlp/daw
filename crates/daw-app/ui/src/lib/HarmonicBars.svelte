@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from './api';
   import AutomateButton from './AutomateButton.svelte';
+  import { t } from './i18n/index.svelte';
   import { positionOf, showValue, valueAtPosition } from './paramFormat';
   import { report, store } from './store.svelte';
 
@@ -15,13 +16,13 @@
   let touched = $state(0);
   let drawing = false;
 
-  const t = $derived(store.tracks.get(track));
+  const owner = $derived(store.tracks.get(track));
   const defs = $derived(ids.map((id) => store.paramDefs.find((d) => d.id === id)));
   const touchedDef = $derived(defs[touched]);
 
   function valueOf(i: number): number {
     const def = defs[i];
-    return t && def ? store.param(t, def.id) : 0;
+    return owner && def ? store.param(owner, def.id) : 0;
   }
 
   // Moves come faster than settings can make the trip, so only the latest for each bar waits.
@@ -59,7 +60,7 @@
     const hit = barAt(event);
     if (!hit) return;
     touched = hit.i;
-    if (t && !store.isAutomated(t, ids[hit.i])) send(hit.i, hit.value);
+    if (owner && !store.isAutomated(owner, ids[hit.i])) send(hit.i, hit.value);
   }
 
   function pointerDown(event: PointerEvent) {
@@ -85,7 +86,7 @@
   class="bars"
   bind:this={area}
   role="group"
-  aria-label="Harmonic levels"
+  aria-label={t.harmonicLevels}
   onpointerdown={pointerDown}
   onpointermove={pointerMove}
   onpointerup={pointerUp}
@@ -102,7 +103,7 @@
           max="1"
           step="0.01"
           value={positionOf(def, valueOf(i))}
-          disabled={t ? store.isAutomated(t, id) : false}
+          disabled={owner ? store.isAutomated(owner, id) : false}
           aria-label={`${def.label}. ${def.description}`}
           aria-valuetext={showValue(def, valueOf(i))}
           onfocus={() => (touched = i)}

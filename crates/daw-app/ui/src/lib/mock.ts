@@ -1,6 +1,7 @@
 // A stand-in for the Rust side, for looking at the interface in a plain browser. It keeps just enough
 // of a song to draw and edit. Nothing in a real build loads this file, and no behaviour is proven by
-// it: what the song actually does is tested in Rust.
+// it: what the song actually does is tested in Rust. It speaks both languages where it words things
+// itself; its setting labels stay in English, since the real ones come from Rust.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 
 import type {
@@ -14,11 +15,24 @@ import type {
   MixView,
   ParamDef,
   SongView,
+  TextViews,
   TrackView,
   TransportView,
 } from './api';
+import type { Language } from './i18n/index.svelte';
 
-const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const SYSTEM: Language = navigator.language.toLowerCase().startsWith('es') ? 'es' : 'en';
+let language: Language = SYSTEM;
+let choice: Language | null = null;
+const es = () => language === 'es';
+const say = (english: string, spanish: string) => (es() ? spanish : english);
+
+const NOTE_NAMES = {
+  en: ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'],
+  es: ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'],
+};
+const names = () => NOTE_NAMES[language];
+const OPTIONS_ES: Record<string, string> = { Off: 'Apagado', On: 'Encendido', Smooth: 'Suave', Triangle: 'Triangular', Square: 'Cuadrada' };
 const SCALES = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10] };
 
 // A few settings shaped like the real list, enough for the controls to draw. The real ones are in Rust.
@@ -40,10 +54,10 @@ function def(id: string, label: string, unit: string, min: number, max: number, 
 }
 
 const DRUMS = [
-  { pitch: 46, name: 'Open hi-hat', key: 'open_hat' },
-  { pitch: 42, name: 'Closed hi-hat', key: 'closed_hat' },
-  { pitch: 38, name: 'Snare', key: 'snare' },
-  { pitch: 36, name: 'Kick', key: 'kick' },
+  { pitch: 46, name: 'Open hi-hat', es: 'Hi-hat abierto', key: 'open_hat' },
+  { pitch: 42, name: 'Closed hi-hat', es: 'Hi-hat cerrado', key: 'closed_hat' },
+  { pitch: 38, name: 'Snare', es: 'Redoblante', key: 'snare' },
+  { pitch: 36, name: 'Kick', es: 'Bombo', key: 'kick' },
 ];
 
 const DEFS: ParamDef[] = [
@@ -117,11 +131,28 @@ const DEFS: ParamDef[] = [
   def('mix/comp.makeup', 'Add back', 'dB', 0, 24, 0),
 ];
 
-const DRUM_SOUNDS: DrumSoundView[] = DRUMS.map(({ pitch, name }, i) => ({
-  pitch,
-  name,
-  params: [3 + i * 4, 4 + i * 4, 5 + i * 4, 6 + i * 4],
-}));
+const drumSounds = (): DrumSoundView[] =>
+  DRUMS.map(({ pitch, name, es: spanish }, i) => ({
+    pitch,
+    name: say(name, spanish),
+    params: [3 + i * 4, 4 + i * 4, 5 + i * 4, 6 + i * 4],
+  }));
+
+const paramDefs = (): ParamDef[] =>
+  DEFS.map((d) => ({ ...d, options: es() ? d.options.map((o) => OPTIONS_ES[o] ?? o) : d.options }));
+
+const STARTING = [
+  { id: 'Plain', name: 'Plain', es: 'Simple', description: 'The synth with nothing changed.', esDescription: 'El sintetizador sin cambios.' },
+  { id: 'Warm pluck', name: 'Warm pluck', es: 'Pulsado cálido', description: 'Starts bright and quickly mellows.', esDescription: 'Arranca brillante y se suaviza rápido.' },
+  { id: 'Soft pad', name: 'Soft pad', es: 'Colchón suave', description: 'Fades in slowly.', esDescription: 'Entra despacio.' },
+];
+const startingSounds = () =>
+  STARTING.map((s) => ({ id: s.id, name: say(s.name, s.es), description: say(s.description, s.esDescription) }));
+/** A stored starting sound reads in the current language; a sound from a file reads as it was named. */
+const shownSound = (stored: string | null) => {
+  const sound = STARTING.find((s) => s.id === stored);
+  return sound ? say(sound.name, sound.es) : stored;
+};
 
 const copyTracks = (tracks: TrackView[]) =>
   tracks.map((t) => ({
@@ -156,13 +187,9 @@ export function installMock() {
     params: DEFS.map((d) => d.default),
     automation: [],
     sound: null,
+    soundName: null,
   });
-  const STARTING = [
-    { name: 'Plain', description: 'The synth with nothing changed.' },
-    { name: 'Warm pluck', description: 'Starts bright and quickly mellows.' },
-    { name: 'Soft pad', description: 'Fades in slowly.' },
-  ];
-  let tracks: TrackView[] = [newTrack(1, 'Melody', 'Instrument')];
+  let tracks: TrackView[] = [newTrack(1, say('Melody', 'Melodía'), 'Instrument')];
   let nextId = 1;
   let nextTrack = 2;
   let chords: ChordView[] = [];
@@ -171,11 +198,12 @@ export function installMock() {
     Minor: [[0, 3, 7], 'm'],
     Diminished: [[0, 3, 6], '°'],
   };
+  const suffix = (quality: ChordQuality) => (es() && quality === 'Diminished' ? 'dim' : CHORD_SHAPES[quality][1]);
   const makeChord = (start: number, r: number, quality: ChordQuality): ChordView => ({
     start,
     root: r,
     quality,
-    name: `${NAMES[r]}${CHORD_SHAPES[quality][1]}`,
+    name: `${names()[r]}${suffix(quality)}`,
     tones: Array.from({ length: 12 }, (_, pc) => CHORD_SHAPES[quality][0].includes((pc + 12 - r) % 12)),
   });
   let history: TrackView[][] = [];
@@ -196,7 +224,7 @@ export function installMock() {
 
   const find = (id: number) => {
     const t = tracks.find((x) => x.id === id);
-    if (!t) throw new Error('That track no longer exists.');
+    if (!t) throw new Error(say('That track no longer exists.', 'Esa pista ya no existe.'));
     return t;
   };
 
@@ -207,22 +235,24 @@ export function installMock() {
       key: {
         root,
         mode: minor ? 'Minor' : 'Major',
-        name: `${NAMES[root]} ${minor ? 'minor' : 'major'}`,
+        name: `${names()[root]} ${minor ? say('minor', 'menor') : say('major', 'mayor')}`,
         inKey: Array.from({ length: 12 }, (_, pc) => scale.includes((pc + 12 - root) % 12)),
-        pitchNames: Array.from({ length: 128 }, (_, p) => `${NAMES[p % 12]}${Math.floor(p / 12) - 1}`),
+        pitchNames: Array.from({ length: 128 }, (_, p) => `${names()[p % 12]}${Math.floor(p / 12) - 1}`),
         chords: scale.map((step, degree) => {
           const third = (scale[(degree + 2) % 7] + 12 - step) % 12;
           const fifth = (scale[(degree + 4) % 7] + 12 - step) % 12;
           const quality: ChordQuality = third === 4 ? 'Major' : fifth === 6 ? 'Diminished' : 'Minor';
           const r = (root + step) % 12;
-          return { root: r, quality, name: `${NAMES[r]}${CHORD_SHAPES[quality][1]}` };
+          return { root: r, quality, name: `${names()[r]}${suffix(quality)}` };
         }),
       },
       rate: 48000,
       endTick: tracks.flatMap((t) => t.notes).reduce((end, n) => Math.max(end, n.start + n.len), 0),
       trackOrder: tracks.map((t) => t.id),
-      changedTracks: lastChanged ? copyTracks(tracks) : [],
-      chords: [...chords].sort((a, b) => a.start - b.start),
+      changedTracks: lastChanged ? copyTracks(tracks).map((t) => ({ ...t, soundName: shownSound(t.sound) })) : [],
+      chords: [...chords]
+        .sort((a, b) => a.start - b.start)
+        .map((c) => ({ ...c, name: `${names()[c.root]}${suffix(c.quality)}` })),
       canUndo: history.length > 0,
       canRedo: future.length > 0,
       saveError: null,
@@ -239,7 +269,7 @@ export function installMock() {
       tick,
       bar: Math.floor(tick / 3840) + 1,
       beat: Math.floor((tick % 3840) / 960) + 1,
-      plays: `Plays: all tracks, from bar ${Math.floor(tick / 3840) + 1}`,
+      plays: say('Plays: all tracks, from bar ', 'Va a sonar: todas las pistas, desde el compás ') + (Math.floor(tick / 3840) + 1),
       audio: { offMessage: null, buffer: 256, rate: 48000, latencyMs: 5.3, dropouts: 0, projectRateDiffers: null },
     };
   }
@@ -281,9 +311,9 @@ export function installMock() {
       chords = chords.filter((c) => c.start !== start);
       return songView();
     },
-    starting_sounds: () => STARTING,
-    choose_sound: ({ track, name }) => {
-      edit(() => (find(track).sound = name));
+    starting_sounds: () => startingSounds(),
+    choose_sound: ({ track, id }) => {
+      edit(() => (find(track).sound = id));
       return songView();
     },
     set_waveform: ({ track, shape }) => {
@@ -307,12 +337,25 @@ export function installMock() {
       edit(() => (find(track).sound = 'my-sound'));
       return songView();
     },
-    param_defs: () => DEFS,
-    drum_sounds: () => DRUM_SOUNDS,
+    param_defs: () => paramDefs(),
+    drum_sounds: () => drumSounds(),
+    language: () => ({ language, choice, system: SYSTEM }),
+    set_language: ({ choice: chosen }): TextViews => {
+      choice = chosen;
+      language = chosen ?? SYSTEM;
+      lastChanged = true;
+      return {
+        language: { language, choice, system: SYSTEM },
+        paramDefs: paramDefs(),
+        startingSounds: startingSounds(),
+        drumSounds: drumSounds(),
+        state: state(),
+      };
+    },
     add_track: ({ kind }) => {
       const id = nextTrack++;
       const count = tracks.filter((t) => t.kind === kind).length;
-      const base = kind === 'Drums' ? 'Drums' : 'Instrument';
+      const base = kind === 'Drums' ? say('Drums', 'Batería') : say('Instrument', 'Instrumento');
       edit(() => tracks.push(newTrack(id, count ? `${base} ${count + 1}` : base, kind)));
       return [id, songView()];
     },
@@ -345,7 +388,7 @@ export function installMock() {
         });
       }
       if (find(track).automation.some((l) => l.setting === id && l.points.length > 0)) {
-        throw new Error(`${id} is automated, so its lane decides.`);
+        throw new Error(say(`${id} is automated, so its lane decides.`, `${id} está automatizado, así que lo decide su carril.`));
       }
       edit(() => (find(track).params[DEFS.findIndex((d) => d.id === id)] = value));
       return songView();
@@ -400,8 +443,11 @@ export function installMock() {
     },
     describe_pitch: ({ pitch, tick: at }) => {
       const over = [...chords].sort((a, b) => b.start - a.start).find((c) => c.start <= (at ?? 0));
-      const note = `${NAMES[pitch % 12]}${Math.floor(pitch / 12) - 1}: a note`;
-      return over ? `${note}, ${over.tones[pitch % 12] ? 'stable' : 'tense'} over ${over.name}` : note;
+      const note = `${names()[pitch % 12]}${Math.floor(pitch / 12) - 1}: ${say('a note', 'una nota')}`;
+      if (!over) return note;
+      const name = `${names()[over.root]}${suffix(over.quality)}`;
+      const stable = over.tones[pitch % 12];
+      return `${note}, ${stable ? say('stable over', 'estable sobre') : say('tense over', 'tensa sobre')} ${name}`;
     },
     transport: () => {
       if (playing) tick += 16;

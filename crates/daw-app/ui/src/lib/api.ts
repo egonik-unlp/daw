@@ -1,6 +1,8 @@
 // Every call into Rust, typed. The song lives there: this side draws what it reads back.
 import { invoke } from '@tauri-apps/api/core';
 
+import type { Language } from './i18n/index.svelte';
+
 export interface NoteView {
   id: number;
   pitch: number;
@@ -17,11 +19,16 @@ export interface TrackView {
   /** What each setting really is, macros and all, in the order of `paramDefs`. */
   params: number[];
   automation: LaneView[];
-  /** The name of the sound last put on this track. */
+  /** The sound last put on this track, as the project stores it: a starting sound's id, or the name
+   *  a sound file gave it. */
   sound: string | null;
+  /** That sound's name as it is shown, in the current language for a starting sound. */
+  soundName: string | null;
 }
 
 export interface StartingSoundView {
+  /** What a track stores and what choosing it sends, whatever the language. */
+  id: string;
   name: string;
   description: string;
 }
@@ -55,6 +62,7 @@ export interface ParamDef {
   label: string;
   term: string;
   description: string;
+  /** A code the interface words, for example `cents` or `Hz`. */
   unit: string;
   min: number;
   max: number;
@@ -172,6 +180,23 @@ export type ExportStatus =
   | { state: 'done'; report: ExportReport }
   | { state: 'failed'; message: string };
 
+export interface LanguageView {
+  /** What the interface speaks now. */
+  language: Language;
+  /** What the user chose. `null` follows the system. */
+  choice: Language | null;
+  system: Language;
+}
+
+/** Everything that carries text, after the language changes. */
+export interface TextViews {
+  language: LanguageView;
+  paramDefs: ParamDef[];
+  startingSounds: StartingSoundView[];
+  drumSounds: DrumSoundView[];
+  state: AppState;
+}
+
 export interface NoteFields {
   pitch: number;
   start: number;
@@ -209,13 +234,17 @@ export const api = {
   deleteLanePoint: (track: number, setting: string, tick: number) =>
     invoke<SongView>('delete_lane_point', { track, setting, tick }),
   startingSounds: () => invoke<StartingSoundView[]>('starting_sounds'),
-  chooseSound: (track: number, name: string) => invoke<SongView>('choose_sound', { track, name }),
+  /** `id` is the starting sound's id, from `StartingSoundView.id`. */
+  chooseSound: (track: number, id: string) => invoke<SongView>('choose_sound', { track, id }),
   setWaveform: (track: number, shape: Waveform) => invoke<SongView>('set_waveform', { track, shape }),
   pickSoundFile: (saving: boolean) => invoke<string | null>('pick_sound_file', { saving }),
   saveSound: (track: number, path: string) => invoke<SongView>('save_sound', { track, path }),
   loadSound: (track: number, path: string) => invoke<SongView>('load_sound', { track, path }),
   paramDefs: () => invoke<ParamDef[]>('param_defs'),
   drumSounds: () => invoke<DrumSoundView[]>('drum_sounds'),
+  language: () => invoke<LanguageView>('language'),
+  /** `null` goes back to following the system. */
+  setLanguage: (choice: Language | null) => invoke<TextViews>('set_language', { choice }),
 
   beginGesture: () => invoke<void>('begin_gesture'),
   endGesture: () => invoke<void>('end_gesture'),

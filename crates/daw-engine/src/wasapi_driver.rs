@@ -12,22 +12,17 @@ use std::sync::atomic::Ordering::Relaxed;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, ErrorKind, OutputCallbackInfo, SampleFormat, StreamConfig, StreamInstant};
 
+use daw_model::Message;
+
 use crate::Shared;
 use crate::cycle::Cycle;
 use crate::gaps::GapDetector;
 use crate::interleave::Interleaver;
 
-pub const STOPPED_MESSAGE: &str = "Audio stopped because the sound output went away. You can keep writing. \
-     Reconnect it and reopen the app to hear your song.";
+pub const STOPPED_MESSAGE: Message = Message::AudioOutputGone;
 
-const NO_DEVICE: &str = "Audio is off: no speakers or headphones were found. You can keep writing. \
-     Connect an output and reopen the app to hear your song.";
-
-fn cannot_open(reason: impl Display) -> String {
-    format!(
-        "Audio is off: the sound output couldn't be opened ({reason}). You can keep writing. \
-         Close other apps that use sound and reopen the app."
-    )
+fn cannot_open(reason: impl Display) -> Message {
+    Message::AudioCantOpen { reason: reason.to_string() }
 }
 
 /// Nothing to prepare on Windows.
@@ -39,10 +34,10 @@ pub struct Opened {
     config: StreamConfig,
 }
 
-/// Finds the default output and a format for it. The error is meant to be shown as it is.
-pub fn open() -> Result<Opened, String> {
+/// Finds the default output and a format for it. The error is meant to be shown to the user.
+pub fn open() -> Result<Opened, Message> {
     let host = cpal::default_host();
-    let device = host.default_output_device().ok_or_else(|| NO_DEVICE.to_string())?;
+    let device = host.default_output_device().ok_or(Message::AudioNoDevice)?;
     let default = device.default_output_config().map_err(cannot_open)?;
     // Shared mode mixes in 32-bit float, so the default is nearly always it already.
     let chosen = if default.sample_format() == SampleFormat::F32 {
@@ -79,7 +74,7 @@ impl Opened {
     }
 
     /// Builds the stream around the cycle and starts it.
-    pub fn start(self, cycle: Cycle, shared: Arc<Shared>) -> Result<Output, String> {
+    pub fn start(self, cycle: Cycle, shared: Arc<Shared>) -> Result<Output, Message> {
         let channels = self.config.channels as usize;
         let rate = self.config.sample_rate;
         let latency_frames = Arc::new(AtomicU32::new(0));

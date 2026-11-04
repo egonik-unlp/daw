@@ -3,6 +3,7 @@
 
   import { api } from './api';
   import { fitCanvas, onThemeChange, readColors, type Colors } from './colors';
+  import { t } from './i18n/index.svelte';
   import { TICKS_PER_BAR, barAndBeat, songLength, store } from './store.svelte';
 
   let canvas: HTMLCanvasElement;
@@ -93,7 +94,7 @@
   class="overview"
   tabindex="0"
   role="slider"
-  aria-label="Whole song. Move to jump to another place."
+  aria-label={t.overviewLabel}
   aria-valuemin={0}
   aria-valuemax={length}
   aria-valuenow={tick}

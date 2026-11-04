@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api } from './api';
+  import { t } from './i18n/index.svelte';
   import { store } from './store.svelte';
 
   const entry = $derived(store.entry);
@@ -11,17 +12,18 @@
 </script>
 
 <div class="banner" role="status">
-  <strong>Keyboard entry is on.</strong>
+  <strong>{t.entryOn}</strong>
+  <!-- The keys are shown as they sit on a US layout. Entry reads physical keys, so it works on any. -->
   {#if chromatic}
-    <span>Letter keys play like a piano: <kbd>A W S E D F T G Y H U J</kbd> from C. All twelve notes.</span>
+    <span>{t.entryChromaticBefore} <kbd>A W S E D F T G Y H U J</kbd> {t.entryChromaticAfter}</span>
   {:else}
-    <span><kbd>A S D F G H J</kbd> play the seven notes of {store.song?.key.name}, from its root.</span>
+    <span><kbd>A S D F G H J</kbd> {t.entryInKey(store.song?.key.name ?? '')}</span>
   {/if}
-  <span><kbd>Z</kbd> <kbd>X</kbd> octave down and up (now {entry?.octave})</span>
+  <span><kbd>Z</kbd> <kbd>X</kbd> {t.entryOctave(entry?.octave ?? 0)}</span>
   <button onclick={switchMode} title="Shift+K">
-    {chromatic ? 'Use only notes in the key' : 'Use all twelve notes'}
+    {chromatic ? t.useKeyNotes : t.useAllNotes}
   </button>
-  <button onclick={() => (store.noteEntry = false)}>Leave (Esc)</button>
+  <button onclick={() => (store.noteEntry = false)}>{t.leaveEntry}</button>
 </div>
 
 <style>

@@ -3,6 +3,7 @@
 
   import { api, type ChordView, type NoteView } from './api';
   import ChordDialog from './ChordDialog.svelte';
+  import { locale, t } from './i18n/index.svelte';
   import { fitCanvas, onThemeChange, readColors, type Colors } from './colors';
   import {
     CHORD_ROW_HEIGHT,
@@ -150,7 +151,7 @@
     ctx.textBaseline = 'middle';
     const middle = RULER_HEIGHT + CHORD_ROW_HEIGHT / 2;
     ctx.fillStyle = colors['text-muted'];
-    ctx.fillText('Chords', 6, middle);
+    ctx.fillText(t.chords, 6, middle);
     ctx.save();
     ctx.beginPath();
     ctx.rect(GUTTER_WIDTH, RULER_HEIGHT, v.width - GUTTER_WIDTH, CHORD_ROW_HEIGHT);
@@ -232,7 +233,7 @@
     ctx.fillStyle = colors['text-muted'];
     ctx.font = '11px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Strength', 4, top + STRENGTH_HEIGHT / 2);
+    ctx.fillText(t.strength, 4, top + STRENGTH_HEIGHT / 2);
     for (const note of notes) {
       const x = xOfTick(v, note.start);
       if (x < GUTTER_WIDTH || x > v.width) continue;
@@ -295,7 +296,7 @@
   }
 
   $effect(() => {
-    void [view, notes, chords, cursor, playhead, grid, store.selectedNotes, store.noteEntry, store.song?.key];
+    void [view, notes, chords, cursor, playhead, grid, store.selectedNotes, store.noteEntry, store.song?.key, locale.current];
     requestDraw();
   });
 
@@ -572,7 +573,7 @@
 
   function announceNote(pitch: number, tick: number) {
     const key = store.song?.key;
-    const inKey = key?.inKey[pitch % 12] ? 'in key' : 'out of key';
+    const inKey = key?.inKey[pitch % 12] ? t.inKeyShort : t.outOfKey;
     store.announcement = `${key?.pitchNames[pitch]}, ${barAndBeat(tick)}, ${inKey}`;
   }
 
@@ -588,7 +589,7 @@
     } else if (chosen.length === 1) {
       description = await api.describePitch(chosen[0].pitch, chosen[0].start);
     } else {
-      description = `${chosen.length} notes selected`;
+      description = t.notesSelected(chosen.length);
     }
     if (description) store.announcement = description;
   }
@@ -615,7 +616,7 @@
     const at = notes.filter((n) => n.start <= cursor && cursor < n.start + n.len);
     if (at.length === 0) {
       store.selectedNotes = new Set();
-      store.announcement = `No note at ${barAndBeat(cursor)}`;
+      store.announcement = t.noNoteAt(barAndBeat(cursor));
       return;
     }
     const index = at.findIndex((n) => store.selectedNotes.has(n.id));
@@ -689,7 +690,7 @@
     const here = store.entry.cursor;
     const under = notes.find((n) => n.start <= here && here < n.start + n.len);
     store.announcement = under
-      ? `${store.song?.key.pitchNames[under.pitch]} at ${barAndBeat(here)}`
+      ? t.noteAt(store.song?.key.pitchNames[under.pitch] ?? '', barAndBeat(here))
       : barAndBeat(here);
     if (!store.transport?.playing) store.transport = await api.seek(here);
   }
@@ -700,44 +701,41 @@
   }
 </script>
 
-<section class="roll" aria-label="Piano roll">
+<section class="roll" aria-label={t.pianoRoll}>
   <div class="tools">
     <label>
-      Grid
-      <select value={snap ? grid : 0} onchange={setGrid} aria-label="Grid that notes snap to">
+      {t.grid}
+      <select value={snap ? grid : 0} onchange={setGrid} aria-label={t.gridForNotes}>
         <option value={TICKS_PER_BEAT}>1/4</option>
         <option value={TICKS_PER_BEAT / 2}>1/8</option>
         <option value={TICKS_PER_BEAT / 4}>1/16</option>
         <option value={TICKS_PER_BEAT / 8}>1/32</option>
-        <option value={0}>Off</option>
+        <option value={0}>{t.off}</option>
       </select>
     </label>
     <button
       aria-pressed={store.entry?.previews ?? true}
       onclick={async () => (store.entry = await api.setPreviews(!store.entry?.previews))}
-      title="Hear each note as you place or select it"
+      title={t.hearNotesTitle}
     >
-      Hear notes
+      {t.hearNotes}
     </button>
     <button
       aria-pressed={store.noteEntry}
       onclick={() => (store.noteEntry = !store.noteEntry)}
-      title="Write notes from the keyboard (K)"
+      title={t.keyboardEntryTitle}
     >
-      Keyboard entry
+      {t.keyboardEntry}
     </button>
     <button
       aria-pressed={chordRow}
       disabled={chords.length > 0}
       onclick={toggleChordRow}
-      title="Show a row for chords above the notes. It's optional, and chords never write notes."
+      title={t.chordsTitle}
     >
-      Chords
+      {t.chords}
     </button>
-    <p class="hint" id="roll-help">
-      Click to add a note, drag its end to resize, drag it to move, right-click to delete. With this area
-      focused: arrows move the cursor, Enter selects the note there, up and down change its pitch.
-    </p>
+    <p class="hint" id="roll-help">{t.rollHelp}</p>
   </div>
   <!-- The rules below don't know that `application` is the right role for a focusable surface that
        handles its own keys. Everything on it can be reached with the arrows and Enter. -->
@@ -746,7 +744,7 @@
     class="surface"
     tabindex="0"
     role="application"
-    aria-label={`Piano roll for ${track?.name ?? 'no track'}. ${notes.length} notes.`}
+    aria-label={t.rollLabel(track?.name ?? t.noTrack, notes.length)}
     aria-describedby="roll-help"
     onkeydown={keyDown}
   >
@@ -760,12 +758,12 @@
       onwheel={wheel}
     ></canvas>
   </div>
-  <p class="details" aria-label="About the selection">
-    <span>{description || 'Select a note to see what it is in this key.'}</span>
+  <p class="details" aria-label={t.aboutSelection}>
+    <span>{description || t.selectANote}</span>
     {#if chordRow}
       <span class="legend">
-        Click the chord row to place a chord, or press C. Right-click removes one.
-        {#if chords.length > 0}◆ stable over this chord · · tense over it · striped: out of key, still allowed{/if}
+        {t.chordRowHelp}
+        {#if chords.length > 0}{t.chordMarks}{/if}
       </span>
     {/if}
   </p>

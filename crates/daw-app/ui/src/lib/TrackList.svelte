@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
 
   import { api, type TrackKind, type TrackView } from './api';
+  import { t } from './i18n/index.svelte';
   import AutomateButton from './AutomateButton.svelte';
   import Control from './Control.svelte';
   import Meter from './Meter.svelte';
@@ -30,7 +31,7 @@
       store.applySong(song);
       store.selectedTrack = id;
       store.selectedNotes = new Set();
-      store.announcement = `${store.tracks.get(id)?.name} added`;
+      store.announcement = t.trackAdded(store.tracks.get(id)?.name ?? '');
     });
 
   function select(id: number) {
@@ -44,7 +45,7 @@
   const move = (track: TrackView, by: number) =>
     attempt(async () => {
       store.applySong(await api.moveTrack(track.id, order.indexOf(track.id) + by));
-      store.announcement = `${track.name} moved ${by < 0 ? 'up' : 'down'}`;
+      store.announcement = t.trackMoved(track.name, by < 0);
     });
 
   async function startRename(track: TrackView) {
@@ -76,7 +77,7 @@
   const remove = (track: TrackView) =>
     attempt(async () => {
       store.applySong(await api.deleteTrack(track.id));
-      store.announcement = `${track.name} deleted. Undo brings it back.`;
+      store.announcement = t.trackDeleted(track.name);
     });
 
   /** Only a track with something on it is worth asking about. */
@@ -102,10 +103,10 @@
   }
 </script>
 
-<nav class="tracks" aria-label="Tracks">
-  <h2>Tracks</h2>
+<nav class="tracks" aria-label={t.tracks}>
+  <h2>{t.tracks}</h2>
   {#if order.length === 0}
-    <p>This song has no tracks yet. Add one below to start writing.</p>
+    <p>{t.noTracks}</p>
   {:else}
     <ul>
       {#each order as id, i (id)}
@@ -118,7 +119,7 @@
                 <input
                   id={`rename-${id}`}
                   class="name-input"
-                  aria-label={`New name for ${track.name}`}
+                  aria-label={t.newNameFor(track.name)}
                   bind:value={draftName}
                   onblur={() => finishRename(track)}
                   onkeydown={(e) => renameKey(e, track)}
@@ -129,49 +130,49 @@
                   aria-current={selected}
                   onclick={() => select(id)}
                   ondblclick={() => startRename(track)}
-                  title="Select this track. Double-click to rename it."
+                  title={t.selectTrackTitle}
                 >
                   <span class="kind" aria-hidden="true">{track.kind === 'Drums' ? '🥁' : '♪'}</span>
                   {track.name}
-                  <span class="visually-hidden">{track.kind === 'Drums' ? 'drum track' : 'instrument track'}</span>
+                  <span class="visually-hidden">{track.kind === 'Drums' ? t.drumTrack : t.instrumentTrack}</span>
                 </button>
               {/if}
               <button
                 class="flag"
                 aria-pressed={store.param(track, 'mix/mute') >= 0.5}
-                aria-label={`Mute ${track.name}`}
-                title="Mute: silence this track (M)"
+                aria-label={t.muteTrack(track.name)}
+                title={t.muteTitle}
                 disabled={store.isAutomated(track, 'mix/mute')}
-                onclick={() => toggle(track, 'mix/mute')}>M</button
+                onclick={() => toggle(track, 'mix/mute')}>{t.muteFlag}</button
               >
               <button
                 class="flag"
                 aria-pressed={store.param(track, 'mix/solo') >= 0.5}
-                aria-label={`Solo ${track.name}`}
-                title="Solo: hear only soloed tracks (S)"
+                aria-label={t.soloTrack(track.name)}
+                title={t.soloTitle}
                 disabled={store.isAutomated(track, 'mix/solo')}
-                onclick={() => toggle(track, 'mix/solo')}>S</button
+                onclick={() => toggle(track, 'mix/solo')}>{t.soloFlag}</button
               >
             </div>
             {#if levelDef}
-              <Control def={levelDef} track={id} label={`Level of ${track.name}`} compact />
+              <Control def={levelDef} track={id} label={t.levelOf(track.name)} compact />
             {/if}
-            <Meter level={store.meters.get(id) ?? 0} label={`Level of ${track.name} right now`} />
+            <Meter level={store.meters.get(id) ?? 0} label={t.levelNow(track.name)} />
             {#if selected}
               <div class="actions">
-                <button onclick={() => startRename(track)}>Rename</button>
-                <button disabled={i === 0} aria-label={`Move ${track.name} up`} onclick={() => move(track, -1)}>↑</button>
+                <button onclick={() => startRename(track)}>{t.rename}</button>
+                <button disabled={i === 0} aria-label={t.moveUp(track.name)} onclick={() => move(track, -1)}>↑</button>
                 <button
                   disabled={i === order.length - 1}
-                  aria-label={`Move ${track.name} down`}
+                  aria-label={t.moveDown(track.name)}
                   onclick={() => move(track, 1)}>↓</button
                 >
-                <button class="delete" onclick={() => askToDelete(track)}>Delete</button>
+                <button class="delete" onclick={() => askToDelete(track)}>{t.delete}</button>
               </div>
               <div class="automate-flags">
-                <span>Automate</span>
-                <AutomateButton track={id} setting="mix/mute" name={`mute of ${track.name}`} text="Mute" automatedText="Mute" />
-                <AutomateButton track={id} setting="mix/solo" name={`solo of ${track.name}`} text="Solo" automatedText="Solo" />
+                <span>{t.automate}</span>
+                <AutomateButton track={id} setting="mix/mute" name={t.muteOf(track.name)} text={t.mute} automatedText={t.mute} />
+                <AutomateButton track={id} setting="mix/solo" name={t.soloOf(track.name)} text={t.solo} automatedText={t.solo} />
               </div>
             {/if}
           </li>
@@ -180,28 +181,25 @@
     </ul>
   {/if}
   <div class="add">
-    <button onclick={() => addTrack('Instrument')}>+ Instrument</button>
-    <button onclick={() => addTrack('Drums')}>+ Drums</button>
+    <button onclick={() => addTrack('Instrument')}>{t.addInstrument}</button>
+    <button onclick={() => addTrack('Drums')}>{t.addDrums}</button>
   </div>
   <div class="song">
-    <h3>Whole song</h3>
-    <Meter level={store.songMeter} over={store.songOver} label="Level of the whole song right now" />
+    <h3>{t.wholeSong}</h3>
+    <Meter level={store.songMeter} over={store.songOver} label={t.songLevelNow} />
     {#if store.songOver}
-      <p class="over-note" role="status">It went over full scale, which can distort. Lower a track's level.</p>
+      <p class="over-note" role="status">{t.songWentOver}</p>
     {/if}
   </div>
 </nav>
 
 {#if deleting}
   <dialog bind:this={confirm} aria-labelledby="delete-title" oncancel={closeConfirm}>
-    <h2 id="delete-title">Delete “{deleting.name}”?</h2>
-    <p>
-      It holds {deleting.notes.length}
-      {deleting.notes.length === 1 ? 'note' : 'notes'}. You can bring it back with undo (Ctrl+Z).
-    </p>
+    <h2 id="delete-title">{t.deleteHeading(deleting.name)}</h2>
+    <p>{t.deleteHolds(deleting.notes.length)}</p>
     <div class="dialog-actions">
-      <button onclick={closeConfirm}>Keep it</button>
-      <button class="danger" onclick={confirmDelete}>Delete track</button>
+      <button onclick={closeConfirm}>{t.keepIt}</button>
+      <button class="danger" onclick={confirmDelete}>{t.deleteTrack}</button>
     </div>
   </dialog>
 {/if}

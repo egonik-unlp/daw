@@ -203,7 +203,7 @@ mod tests {
             for mode in [Mode::Major, Mode::Minor] {
                 let key = Key { root, mode };
                 for code in KEY_LOCKED {
-                    assert!(key.contains(press(&mut e, code, key)), "{} {code}", key.name());
+                    assert!(key.contains(press(&mut e, code, key)), "{} {code}", key.name(daw_model::Language::English));
                 }
             }
         }

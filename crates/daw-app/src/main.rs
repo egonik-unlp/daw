@@ -11,14 +11,23 @@ use daw_app::export::ExportStatus;
 use daw_app::view::{
     AutomatedView, DrumSoundView, EntryView, MeterView, MixView, ParamDefView, SongView, StartingSoundView, TransportView,
 };
+use daw_app::settings::{self, Settings};
 use daw_app::{Audio, AppCore, recent};
 use daw_engine::{Engine, prepare_process};
-use daw_model::{ChordQuality, DrumSound, Mode, PARAMS, STARTING_SOUNDS, Song, TrackId, TrackKind, Waveform, file};
+use daw_model::text::Name;
+use daw_model::{ChordQuality, DrumSound, Language, Mode, PARAMS, STARTING_SOUNDS, Song, TrackId, TrackKind, Waveform, file};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, RunEvent, State};
 use tauri_plugin_dialog::DialogExt;
 
 type Core<'a> = State<'a, Arc<Mutex<AppCore>>>;
+type Languages<'a> = State<'a, LanguageChoice>;
+
+/// The system's language, read once at start, and what the user chose over it.
+struct LanguageChoice {
+    system: Language,
+    settings: Mutex<Settings>,
+}
 
 const HOUSEKEEPING_EVERY: Duration = Duration::from_millis(100);
 
@@ -29,6 +38,31 @@ struct AppState {
     song: SongView,
     transport: TransportView,
     entry: EntryView,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LanguageView {
+    /// What the interface speaks now.
+    language: Language,
+    /// What the user chose. `None` follows the system.
+    choice: Option<Language>,
+    system: Language,
+}
+
+/// Everything that carries text, for after the language changes.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TextViews {
+    language: LanguageView,
+    param_defs: Vec<ParamDefView>,
+    starting_sounds: Vec<StartingSoundView>,
+    drum_sounds: Vec<DrumSoundView>,
+    state: AppState,
+}
+
+fn language_view(core: &AppCore, languages: &LanguageChoice) -> LanguageView {
+    LanguageView { language: core.language(), choice: languages.settings.lock().unwrap().language, system: languages.system }
 }
 
 fn app_state(core: &mut AppCore) -> AppState {
@@ -244,15 +278,20 @@ fn delete_lane_point(core: Core, track: u32, setting: String, tick: u64) -> Resu
     Ok(core.song_view())
 }
 
-#[tauri::command]
-fn starting_sounds() -> Vec<StartingSoundView> {
-    STARTING_SOUNDS.iter().map(|s| StartingSoundView { name: s.name, description: s.description }).collect()
+fn starting_sound_views(language: Language) -> Vec<StartingSoundView> {
+    STARTING_SOUNDS.iter().map(|s| StartingSoundView::new(s, language)).collect()
 }
 
 #[tauri::command]
-fn choose_sound(core: Core, track: u32, name: String) -> Result<SongView, String> {
+fn starting_sounds(core: Core) -> Vec<StartingSoundView> {
+    starting_sound_views(core.lock().unwrap().language())
+}
+
+/// `id` is the starting sound's id, which the track stores whatever the language.
+#[tauri::command]
+fn choose_sound(core: Core, track: u32, id: String) -> Result<SongView, String> {
     let mut core = core.lock().unwrap();
-    core.choose_sound(TrackId(track), &name)?;
+    core.choose_sound(TrackId(track), &id)?;
     Ok(core.song_view())
 }
 
@@ -263,10 +302,20 @@ fn set_waveform(core: Core, track: u32, shape: Waveform) -> Result<SongView, Str
     Ok(core.song_view())
 }
 
+/// The language of the moment, for commands that can't hold the lock while a dialog is open.
+fn language_of(app: &tauri::AppHandle) -> Language {
+    app.state::<Arc<Mutex<AppCore>>>().lock().unwrap().language()
+}
+
 #[tauri::command]
 async fn pick_sound_file(app: tauri::AppHandle, saving: bool) -> Option<String> {
-    let dialog = app.dialog().file().add_filter("Sound", &["json"]);
-    let chosen = if saving { dialog.set_file_name("sound.json").blocking_save_file() } else { dialog.blocking_pick_file() };
+    let language = language_of(&app);
+    let dialog = app.dialog().file().add_filter(Name::SoundFiles.render(language), &["json"]);
+    let chosen = if saving {
+        dialog.set_file_name(Name::SoundFileName.render(language)).blocking_save_file()
+    } else {
+        dialog.blocking_pick_file()
+    };
     let path = chosen?.into_path().ok()?;
     let with_extension = if path.extension().is_some() { path } else { path.with_extension("json") };
     Some(with_extension.display().to_string())
@@ -286,15 +335,54 @@ fn load_sound(core: Core, track: u32, path: String) -> Result<SongView, String> 
     Ok(core.song_view())
 }
 
-/// Every setting there is, as the controls show them. These never change while the app runs.
+fn param_def_views(language: Language) -> Vec<ParamDefView> {
+    PARAMS.iter().map(|p| ParamDefView::new(p, language)).collect()
+}
+
+fn drum_sound_views(language: Language) -> Vec<DrumSoundView> {
+    DrumSound::ALL.into_iter().map(|s| DrumSoundView::new(s, language)).collect()
+}
+
+/// Every setting there is, as the controls show them. Only their wording changes while the app
+/// runs, with the language.
 #[tauri::command]
-fn param_defs() -> Vec<ParamDefView> {
-    PARAMS.iter().map(ParamDefView::from).collect()
+fn param_defs(core: Core) -> Vec<ParamDefView> {
+    param_def_views(core.lock().unwrap().language())
 }
 
 #[tauri::command]
-fn drum_sounds() -> Vec<DrumSoundView> {
-    DrumSound::ALL.into_iter().map(DrumSoundView::from).collect()
+fn drum_sounds(core: Core) -> Vec<DrumSoundView> {
+    drum_sound_views(core.lock().unwrap().language())
+}
+
+// ---- Language ----
+
+#[tauri::command]
+fn language(core: Core, languages: Languages) -> LanguageView {
+    language_view(&core.lock().unwrap(), &languages)
+}
+
+/// Remembers the choice, `None` meaning to follow the system, and hands back everything that
+/// carries text. The song, undo, the selection and playback are left as they are.
+#[tauri::command]
+fn set_language(core: Core, languages: Languages, choice: Option<Language>) -> TextViews {
+    let chosen = {
+        let mut kept = languages.settings.lock().unwrap();
+        kept.language = choice;
+        if !cfg!(feature = "selftest") {
+            settings::save(&kept);
+        }
+        kept.language(languages.system)
+    };
+    let mut core = core.lock().unwrap();
+    core.set_language(chosen);
+    TextViews {
+        language: language_view(&core, &languages),
+        param_defs: param_def_views(chosen),
+        starting_sounds: starting_sound_views(chosen),
+        drum_sounds: drum_sound_views(chosen),
+        state: app_state(&mut core),
+    }
 }
 
 #[tauri::command]
@@ -467,7 +555,12 @@ fn release_keys(core: Core) -> SongView {
 
 #[tauri::command]
 async fn pick_export_file(app: tauri::AppHandle) -> Option<String> {
-    let dialog = app.dialog().file().add_filter("WAV audio", &["wav"]).set_file_name("song.wav");
+    let language = language_of(&app);
+    let dialog = app
+        .dialog()
+        .file()
+        .add_filter(Name::WavFiles.render(language), &["wav"])
+        .set_file_name(Name::ExportFileName.render(language));
     let path = dialog.blocking_save_file()?.into_path().ok()?;
     let with_extension = if path.extension().is_some() { path } else { path.with_extension("wav") };
     Some(with_extension.display().to_string())
@@ -542,16 +635,22 @@ fn main() {
     let audio = match Engine::start(&Song::default()) {
         Ok(engine) => Audio::On(Box::new(engine)),
         Err(message) => {
-            log::warn!("{message}");
+            log::warn!("{}", message.render(Language::English));
             Audio::Off { message }
         }
     };
-    let core = Arc::new(Mutex::new(AppCore::new(audio)));
+    // The self-test always starts from the system's language and never touches the user's choice.
+    let kept = if cfg!(feature = "selftest") { Settings::default() } else { settings::load() };
+    let languages = LanguageChoice { system: settings::system_language(), settings: Mutex::new(kept) };
+    let mut core = AppCore::new(audio);
+    core.set_language(kept.language(languages.system));
+    let core = Arc::new(Mutex::new(core));
     spawn_housekeeping(core.clone());
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(core)
+        .manage(languages)
         .invoke_handler(tauri::generate_handler![
             #[cfg(feature = "selftest")]
             selftest::selftest_folder,
@@ -591,6 +690,8 @@ fn main() {
             load_sound,
             param_defs,
             drum_sounds,
+            language,
+            set_language,
             begin_gesture,
             end_gesture,
             undo,

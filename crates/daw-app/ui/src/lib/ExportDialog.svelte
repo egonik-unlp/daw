@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
 
   import { api, type ExportStatus } from './api';
+  import { num, t } from './i18n/index.svelte';
   import { store } from './store.svelte';
 
   const POLL_MS = 150;
@@ -52,42 +53,36 @@
 </script>
 
 <dialog bind:this={dialog} oncancel={(e) => (e.preventDefault(), close())} aria-labelledby="export-title">
-  <h2 id="export-title">Export the song</h2>
+  <h2 id="export-title">{t.exportHeading}</h2>
 
   {#if status === null}
-    <p>
-      Saves the whole song as a stereo WAV file, from the start to the end of the last sound. You can keep working
-      while it renders. Clicks and notes you're previewing aren't included.
-    </p>
+    <p>{t.exportIntro}</p>
     {#if startError}<p class="problem" role="alert">{startError}</p>{/if}
     <div class="actions">
-      <button onclick={close}>Cancel</button>
-      <button class="primary" onclick={choose}>Choose a file…</button>
+      <button onclick={close}>{t.cancel}</button>
+      <button class="primary" onclick={choose}>{t.chooseFile}</button>
     </div>
   {:else if status.state === 'rendering'}
-    <p>Rendering the song as it was when the export started.</p>
-    <progress max="1" value={status.progress} aria-label="Export progress"></progress>
-    <p role="status">{Math.round(status.progress * 100)}%</p>
+    <p>{t.rendering}</p>
+    <progress max="1" value={status.progress} aria-label={t.exportProgress}></progress>
+    <p role="status">{t.percent(num(Math.round(status.progress * 100)))}</p>
     <div class="actions">
-      <button onclick={() => (store.exportOpen = false)}>Keep working</button>
+      <button onclick={() => (store.exportOpen = false)}>{t.keepWorking}</button>
     </div>
   {:else if status.state === 'done'}
-    <p role="status">Saved {status.report.path}, {status.report.seconds.toFixed(1)} seconds long.</p>
+    <p role="status">{t.exportSaved(status.report.path, num(status.report.seconds, 1))}</p>
     {#if status.report.overFullScale}
-      <p class="problem">
-        The loudest moment is {status.report.peakDb.toFixed(1)} dB, over full scale. The file keeps those samples
-        as they are, but they may distort when converted or played. Lowering a track's level fixes it.
-      </p>
+      <p class="problem">{t.exportOver(num(status.report.peakDb, 1))}</p>
     {:else}
-      <p>The loudest moment is {status.report.peakDb.toFixed(1)} dB, which is within full scale.</p>
+      <p>{t.exportWithin(num(status.report.peakDb, 1))}</p>
     {/if}
     <div class="actions">
-      <button class="primary" onclick={close}>Done</button>
+      <button class="primary" onclick={close}>{t.done}</button>
     </div>
   {:else}
     <p class="problem" role="alert">{status.message}</p>
     <div class="actions">
-      <button onclick={close}>Close</button>
+      <button onclick={close}>{t.close}</button>
     </div>
   {/if}
 </dialog>

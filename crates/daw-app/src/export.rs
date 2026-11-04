@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use daw_dsp::{Renderer, compile};
-use daw_model::Song;
+use daw_model::{Language, Message, Song};
 use serde::Serialize;
 
 const BLOCK: usize = 1024;
@@ -61,9 +61,9 @@ pub fn render_song(
 }
 
 /// Writes the WAV through a temporary file, so a failed export can't damage an existing one.
-pub fn export_to_file(song: &Song, path: &Path, progress: impl FnMut(f32)) -> Result<ExportReport, String> {
+pub fn export_to_file(song: &Song, path: &Path, progress: impl FnMut(f32)) -> Result<ExportReport, Message> {
     if song.end_tick() == 0 {
-        return Err("There's nothing to export yet: this song has no notes.".to_string());
+        return Err(Message::NothingToExport);
     }
     let temporary = path.with_extension("wav.exporting");
     let spec = hound::WavSpec {
@@ -72,7 +72,7 @@ pub fn export_to_file(song: &Song, path: &Path, progress: impl FnMut(f32)) -> Re
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
-    let problem = |e: &dyn std::fmt::Display| format!("{} can't be written: {e}.", path.display());
+    let problem = |e: &dyn std::fmt::Display| Message::CantWrite { path: path.display().to_string(), error: e.to_string() };
     let mut writer = hound::WavWriter::create(&temporary, spec).map_err(|e| problem(&e))?;
     let result = render_song(song, progress, |left, right| {
         for (l, r) in left.iter().zip(right) {
@@ -110,7 +110,7 @@ pub enum ExportStatus {
 /// One export in progress or finished.
 pub struct ExportJob {
     progress: Arc<AtomicU32>,
-    result: Arc<Mutex<Option<Result<ExportReport, String>>>>,
+    result: Arc<Mutex<Option<Result<ExportReport, Message>>>>,
     done: Arc<AtomicBool>,
 }
 
@@ -132,11 +132,12 @@ impl ExportJob {
         !self.done.load(Relaxed)
     }
 
-    pub fn status(&self) -> ExportStatus {
+    /// A failure is worded when it is asked for, so it reads in the language of that moment.
+    pub fn status(&self, language: Language) -> ExportStatus {
         match self.result.lock().unwrap().as_ref() {
             None => ExportStatus::Rendering { progress: f32::from_bits(self.progress.load(Relaxed)) },
             Some(Ok(report)) => ExportStatus::Done { report: report.clone() },
-            Some(Err(message)) => ExportStatus::Failed { message: message.clone() },
+            Some(Err(message)) => ExportStatus::Failed { message: message.render(language) },
         }
     }
 }
@@ -425,14 +426,18 @@ mod tests {
 
     #[test]
     fn an_empty_song_says_so() {
-        let e = export_to_file(&Song::new_project(), Path::new("/nowhere.wav"), |_| {}).unwrap_err();
+        let e = export_to_file(&Song::new_project(Language::English), Path::new("/nowhere.wav"), |_| {})
+            .unwrap_err()
+            .render(Language::English);
         assert!(e.contains("no notes"), "{e}");
     }
 
     #[test]
     fn a_failure_is_readable_and_leaves_an_existing_file_alone() {
         let folder = Folder::new();
-        let e = export_to_file(&melody(0.1), &folder.0.join("missing/song.wav"), |_| {}).unwrap_err();
+        let e = export_to_file(&melody(0.1), &folder.0.join("missing/song.wav"), |_| {})
+            .unwrap_err()
+            .render(Language::English);
         assert!(e.contains("can't be written"), "{e}");
     }
 
@@ -445,7 +450,7 @@ mod tests {
         while job.is_running() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        match job.status() {
+        match job.status(Language::English) {
             ExportStatus::Done { report } => assert!(report.peak > 0.0),
             other => panic!("{other:?}"),
         }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api } from './api';
+  import { t } from './i18n/index.svelte';
   import { report, store } from './store.svelte';
 
   /** Opens a setting's lane, adding one if it has none. It says when the setting already has one,
@@ -8,8 +9,8 @@
     track,
     setting,
     name,
-    text = 'Automate',
-    automatedText = 'Automated',
+    text,
+    automatedText,
   }: { track: number; setting: string; name: string; text?: string; automatedText?: string } = $props();
 
   const automated = $derived.by(() => {
@@ -31,11 +32,11 @@
 <button
   class="automate"
   class:automated
-  aria-label={automated ? `${name} is automated: open its lane` : `Automate ${name}`}
-  title={automated ? 'A lane decides this. Open it to change it.' : 'Make this change over the song.'}
+  aria-label={automated ? t.automatedOpen(name) : t.automateThis(name)}
+  title={automated ? t.laneDecidesTitle : t.automateTitle}
   onclick={open}
 >
-  {automated ? `◆ ${automatedText}` : text}
+  {automated ? `◆ ${automatedText ?? t.automated}` : (text ?? t.automate)}
 </button>
 
 <style>

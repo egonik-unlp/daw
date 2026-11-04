@@ -6,6 +6,7 @@ pub mod entry;
 pub mod export;
 pub mod probe;
 pub mod recent;
+pub mod settings;
 pub mod view;
 
 pub use core::{Audio, AppCore};

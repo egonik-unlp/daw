@@ -36,6 +36,10 @@ const STRENGTH_ROW = 64;
 
 async function run(folder: string) {
   let refused = '';
+  // The checks below read English text, whatever the machine's language.
+  store.applyTexts(await api.setLanguage('en'));
+  await wait(50);
+
   // Projects.
   const empty: AppState = await api.currentState();
   check(empty.project === null, 'the app starts with no project');
@@ -226,8 +230,8 @@ async function run(folder: string) {
   // Sounds and macros, on the real path.
   const sounds_ = await api.startingSounds();
   check(sounds_.length >= 4 && sounds_.every((s) => s.description.length > 0), `starting sounds can be read: ${sounds_.map((s) => s.name)}`);
-  store.applySong(await api.chooseSound(track, sounds_[1].name));
-  check(store.tracks.get(track)?.sound === sounds_[1].name, 'a starting sound can be chosen');
+  store.applySong(await api.chooseSound(track, sounds_[1].id));
+  check(store.tracks.get(track)?.sound === sounds_[1].id, 'a starting sound can be chosen');
   const harmonicBefore = store.param(store.tracks.get(track)!, 'synth/harmonic.03');
   store.applySong(await api.setParam(track, 'synth/macro.body', 0.5));
   const harmonicUp = store.param(store.tracks.get(track)!, 'synth/harmonic.03');
@@ -332,6 +336,32 @@ async function run(folder: string) {
   let notDrum = '';
   await api.addNote(drumId, { pitch: 60, start: 0, len: 240 }).catch((e) => (notDrum = String(e)));
   check(notDrum.includes('no sound'), 'a drum track refuses a note it has no sound for');
+
+  // Language: every text switches, and the song, the selection and undo stay as they were.
+  store.selectedTrack = track;
+  store.panel = 'sound';
+  const first = store.currentTrack()?.notes[0];
+  if (first) store.selectedNotes = new Set([first.id]);
+  const notesBefore = JSON.stringify(store.currentTrack()?.notes);
+  const couldUndo = store.song?.canUndo;
+  store.applyTexts(await api.setLanguage('es'));
+  await wait(150);
+  check(store.language.language === 'es' && document.documentElement.lang === 'es', 'the language can be set to Spanish');
+  check(store.song?.key.pitchNames[60] === 'Do4', `notes are named in Spanish: ${store.song?.key.pitchNames[60]}`);
+  const attack = store.paramDefs.find((d) => d.id === 'synth/amp.attack');
+  check(attack?.term === 'Ataque', `settings are worded in Spanish: ${attack?.label} (${attack?.term})`);
+  const macros = document.querySelector('.macros')?.textContent ?? '';
+  check(macros.includes('Brillo'), `and the controls show it: ${macros.slice(0, 40)}`);
+  check(document.querySelector('.tracks h2')?.textContent === 'Pistas', 'and so does the interface');
+  check(JSON.stringify(store.currentTrack()?.notes) === notesBefore, 'the song survives the switch');
+  check(first === undefined || store.selectedNotes.has(first.id), 'and so does the selection');
+  check(store.song?.canUndo === couldUndo, 'and undo');
+  const followed = await api.setLanguage(null);
+  check(followed.language.choice === null && followed.language.language === followed.language.system, 'following the system again works');
+  store.applyTexts(await api.setLanguage('en'));
+  store.panel = 'notes';
+  await wait(50);
+  check(document.querySelector('.tracks h2')?.textContent === 'Tracks', 'and English comes back');
 
   // Saving and reopening.
   const before = await api.currentState();

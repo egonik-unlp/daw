@@ -3,13 +3,16 @@ import type {
   AutomatedView,
   DrumSoundView,
   EntryView,
+  LanguageView,
   MeterView,
   ParamDef,
   SongView,
   StartingSoundView,
+  TextViews,
   TrackView,
   TransportView,
 } from './api';
+import { num, setLocale, t } from './i18n/index.svelte';
 
 export const TICKS_PER_BEAT = 960;
 export const TICKS_PER_BAR = TICKS_PER_BEAT * 4;
@@ -36,7 +39,10 @@ class Store {
   exportOpen = $state(false);
   /** Showing the chord row although it's empty, because it was asked for. */
   chordRowOpen = $state(false);
-  /** Every setting there is. They never change while the app runs. */
+  /** The language spoken, what the user chose, and what the system gives. */
+  language = $state<LanguageView>({ language: 'en', choice: null, system: 'en' });
+  settingsOpen = $state(false);
+  /** Every setting there is. Only their wording changes while the app runs, with the language. */
   paramDefs = $state<ParamDef[]>([]);
   drumSounds = $state<DrumSoundView[]>([]);
   startingSounds = $state<StartingSoundView[]>([]);
@@ -50,6 +56,24 @@ class Store {
   panel = $state<'notes' | 'sound' | 'mix' | 'automation'>('notes');
   /** Settings a lane has moved from their fixed value now, by track and then position in the list. */
   automated = $state<Map<number, Map<number, number>>>(new Map());
+
+  applyLanguage(view: LanguageView) {
+    this.language = view;
+    setLocale(view.language);
+  }
+
+  /** After a change of language: every text swaps, and nothing about the song or the view moves. */
+  applyTexts(views: TextViews) {
+    this.applyLanguage(views.language);
+    this.paramDefs = views.paramDefs;
+    this.startingSounds = views.startingSounds;
+    this.drumSounds = views.drumSounds;
+    if (this.project) {
+      this.applySong(views.state.song);
+      this.transport = views.state.transport;
+      this.entry = views.state.entry;
+    }
+  }
 
   applySong(view: SongView) {
     const tracks = new Map(this.tracks);
@@ -130,7 +154,7 @@ export const store = new Store();
 export function barAndBeat(tick: number): string {
   const bar = Math.floor(tick / TICKS_PER_BAR) + 1;
   const beat = Math.floor((tick % TICKS_PER_BAR) / TICKS_PER_BEAT) + 1;
-  return `bar ${bar} beat ${beat}`;
+  return t.barBeat(bar, String(beat));
 }
 
 /** The whole song's length for drawing: it always leaves room to write more. */
@@ -141,9 +165,9 @@ export function songLength(endTick: number): number {
 
 /** A linear level in decibels, spelled for reading and for screen readers. */
 export function decibels(level: number): string {
-  if (level <= 0.001) return 'silent';
+  if (level <= 0.001) return t.silent;
   const db = 20 * Math.log10(level);
-  return `${db < 0 ? '−' : ''}${Math.abs(db).toFixed(1)} dB`;
+  return t.decibels(`${db < 0 ? '−' : ''}${num(Math.abs(db), 1)}`);
 }
 
 export function report(error: unknown) {

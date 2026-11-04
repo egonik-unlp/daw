@@ -1,8 +1,9 @@
 <script lang="ts">
   import { api } from './api';
+  import { num, t } from './i18n/index.svelte';
+  import { SETTINGS_OPENER_ID } from './SettingsDialog.svelte';
   import { report, store } from './store.svelte';
 
-  const NOTE_NAMES = ['C', 'C♯/D♭', 'D', 'D♯/E♭', 'E', 'F', 'F♯/G♭', 'G', 'G♯/A♭', 'A', 'A♯/B♭', 'B'];
 
   const song = $derived(store.song);
   const transport = $derived(store.transport);
@@ -42,33 +43,33 @@
   }
 </script>
 
-<header class="bar" aria-label="Transport">
+<header class="bar" aria-label={t.transport}>
   <strong class="name">{store.project}</strong>
 
-  <div class="group" role="group" aria-label="Play controls">
+  <div class="group" role="group" aria-label={t.playControls}>
     <button
       onclick={togglePlay}
       disabled={audioOff}
       aria-pressed={transport?.playing ?? false}
-      title="Play or stop (Space)"
+      title={t.playTitle}
     >
-      {transport?.playing ? '■ Stop' : '▶ Play'}
+      {transport?.playing ? t.stop : t.play}
     </button>
     <button
       onclick={record}
       disabled={audioOff || transport?.recording}
       aria-pressed={transport?.recording ?? false}
-      title="Play and write what you play on the keyboard (R)"
+      title={t.recordTitle}
     >
-      ● Record
+      {t.record}
     </button>
-    <button onclick={toStart} title="Back to the start (Home)" aria-label="Back to the start">⏮</button>
+    <button onclick={toStart} title={t.toStartTitle} aria-label={t.toStart}>⏮</button>
   </div>
 
-  <output class="position" aria-label="Position">Bar {transport?.bar ?? 1}.{transport?.beat ?? 1}</output>
+  <output class="position" aria-label={t.position}>{t.barDotBeat(transport?.bar ?? 1, transport?.beat ?? 1)}</output>
 
   <label>
-    Speed
+    {t.speed}
     <input
       class="tempo"
       type="number"
@@ -77,38 +78,38 @@
       step="1"
       value={song?.bpm}
       onchange={setTempo}
-      aria-label="Speed, in beats per minute (BPM)"
+      aria-label={t.speedLabel}
     />
-    BPM
+    {t.bpm}
   </label>
 
   <label>
-    Key
+    {t.key}
     <select
       value={song?.key.root}
       onchange={(e) => setKey(Number(e.currentTarget.value), song?.key.mode === 'Minor')}
-      aria-label="Key: its root note"
+      aria-label={t.keyRootLabel}
     >
-      {#each NOTE_NAMES as name, root (root)}
+      {#each t.rootNames as name, root (root)}
         <option value={root}>{name}</option>
       {/each}
     </select>
     <select
       value={song?.key.mode}
       onchange={(e) => setKey(song?.key.root ?? 0, e.currentTarget.value === 'Minor')}
-      aria-label="Key: major or minor"
+      aria-label={t.keyModeLabel}
     >
-      <option value="Major">major</option>
-      <option value="Minor">minor</option>
+      <option value="Major">{t.major}</option>
+      <option value="Minor">{t.minor}</option>
     </select>
   </label>
 
   <button
     aria-pressed={transport?.metronome ?? false}
     onclick={async () => (store.transport = await api.setMetronome(!transport?.metronome))}
-    title="A click on every beat while playing. It's never in the export."
+    title={t.clickTitle}
   >
-    ♩ Click
+    {t.click}
   </button>
 
   <span class="plays">{transport?.plays}</span>
@@ -117,25 +118,28 @@
     <button
       onclick={async () => store.applySong(await api.undo())}
       disabled={!song?.canUndo}
-      title="Undo (Ctrl+Z)"
+      title={t.undoTitle}
     >
-      Undo
+      {t.undo}
     </button>
     <button
       onclick={async () => store.applySong(await api.redo())}
       disabled={!song?.canRedo}
-      title="Redo (Ctrl+Shift+Z)"
+      title={t.redoTitle}
     >
-      Redo
+      {t.redo}
     </button>
-    <button onclick={() => (store.exportOpen = true)} title="Save the song as a WAV file (Ctrl+E)">Export…</button>
+    <button onclick={() => (store.exportOpen = true)} title={t.exportTitle}>{t.exportButton}</button>
+    <button id={SETTINGS_OPENER_ID} onclick={() => (store.settingsOpen = true)} title={t.settingsTitle}>
+      {t.settingsButton}
+    </button>
   </div>
 
-  <span class="audio" title="Buffer size, sample rate and how long sound takes to leave the computer">
+  <span class="audio" title={t.audioTitle}>
     {#if audio && !audioOff}
-      {audio.buffer} · {(audio.rate / 1000).toFixed(audio.rate % 1000 === 0 ? 0 : 1)} kHz · {audio.latencyMs.toFixed(1)} ms
+      {audio.buffer} · {num(audio.rate / 1000, audio.rate % 1000 === 0 ? 0 : 1)} kHz · {num(audio.latencyMs, 1)} ms
       {#if audio.dropouts > 0}
-        <strong class="dropouts">{audio.dropouts} dropouts</strong>
+        <strong class="dropouts">{t.dropouts(audio.dropouts)}</strong>
       {/if}
     {/if}
   </span>
@@ -145,10 +149,7 @@
   <p class="banner" role="status">{audio.offMessage}</p>
 {/if}
 {#if audio?.projectRateDiffers}
-  <p class="banner" role="status">
-    This project is set to {audio.projectRateDiffers} Hz and the audio server runs at {audio.rate} Hz. It plays
-    fine, and the export uses {audio.projectRateDiffers} Hz, so the two can differ very slightly.
-  </p>
+  <p class="banner" role="status">{t.rateDiffers(String(audio.projectRateDiffers), String(audio.rate))}</p>
 {/if}
 {#if song?.saveError}
   <p class="banner" role="alert">{song.saveError}</p>

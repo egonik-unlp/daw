@@ -3,18 +3,18 @@
 //! platform's driver, chosen when building (see `lib.rs`).
 //!
 //! A driver module provides:
-//! - `open() -> Result<Opened, String>`: reaches the audio system and learns the rate, before
-//!   anything rate-dependent is built. The error is shown to the user as it is.
-//! - `Opened::start(cycle, shared) -> Result<Output, String>`: hands the cycle to the audio thread.
+//! - `open() -> Result<Opened, Message>`: reaches the audio system and learns the rate, before
+//!   anything rate-dependent is built. The error is shown to the user.
+//! - `Opened::start(cycle, shared) -> Result<Output, Message>`: hands the cycle to the audio thread.
 //! - `Output::refresh()` and `Output::latency_frames()`: the output latency, re-read off the audio
 //!   thread.
-//! - `STOPPED_MESSAGE`: what to say when audio goes away while the app runs.
+//! - `STOPPED_MESSAGE`: what to say when audio goes away while the app runs, as a `Message`.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 
 use daw_dsp::{Compiler, SongUpdate};
-use daw_model::{Song, TrackId};
+use daw_model::{Message, Song, TrackId};
 
 use crate::Shared;
 use crate::cycle::{Command, Control, Cycle};
@@ -45,8 +45,8 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Starts on the default output. The error is meant to be shown to the user as it is.
-    pub fn start(song: &Song) -> Result<Self, String> {
+    /// Starts on the default output. The error is meant to be shown to the user.
+    pub fn start(song: &Song) -> Result<Self, Message> {
         // Reads the clock once here, so anything it sets up first happens off the audio thread.
         crate::monotonic_ns();
         let opened = driver::open()?;
@@ -78,7 +78,7 @@ impl Engine {
     }
 
     /// What to tell the user when [`AudioStatus::server_gone`] is set.
-    pub fn stopped_message(&self) -> &'static str {
+    pub fn stopped_message(&self) -> Message {
         driver::STOPPED_MESSAGE
     }
 

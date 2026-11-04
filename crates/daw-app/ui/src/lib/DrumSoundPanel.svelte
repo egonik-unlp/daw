@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from './api';
   import Control from './Control.svelte';
+  import { t } from './i18n/index.svelte';
   import { report, store } from './store.svelte';
 
   const PREVIEW_KEY = 3;
@@ -17,13 +18,13 @@
   }
 </script>
 
-<section class="panel" aria-label={`Sound of ${track?.name ?? 'this track'}`}>
+<section class="panel" aria-label={t.soundOf(track?.name ?? t.thisTrack)}>
   {#if track}
     {#each store.drumSounds as sound (sound.pitch)}
       <section class="sound" aria-label={sound.name}>
         <header>
           <h3>{sound.name}</h3>
-          <button aria-label={`Hear the ${sound.name}`} onclick={() => hear(sound.pitch)}>▶ Hear</button>
+          <button aria-label={t.hearThe(sound.name)} onclick={() => hear(sound.pitch)}>{t.hear}</button>
         </header>
         {#each sound.params as position (position)}
           <Control def={store.paramDefs[position]} track={track.id} />

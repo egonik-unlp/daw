@@ -1,5 +1,6 @@
 //! The one Rust API the interface talks to. It owns the song, undo and saving, and tells the engine
-//! about changes. Every error is written to be shown to the user as it is.
+//! about changes. Every error is written to be shown to the user as it is, in the language the
+//! interface speaks. A message kept for later is kept as a [`Message`] and worded when it's shown.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,9 +11,10 @@ use daw_engine::{Command, Engine};
 use daw_model::{file, macros};
 use daw_model::time::{BarPosition, TICKS_PER_BEAT, Tick};
 use daw_model::registry::{PARAMS, index, index_of};
+use daw_model::text::{Heard, Name};
 use daw_model::{
-    Chord, ChordQuality, DrumSound, History, Key, Lane, LanePoint, Mode, Note, NoteId, STARTING_SOUNDS, Song, Tempo, Track,
-    TrackId, TrackKind, Waveform, apply_sound, load_sound, save_sound,
+    Chord, ChordQuality, DrumSound, History, Key, Lane, LanePoint, Language, Message, Mode, Note, NoteId, Song, StartingSound,
+    Tempo, Track, TrackId, TrackKind, Waveform, apply_sound, load_sound, save_sound,
 };
 
 use crate::entry::{EntryMode, Grid, HeldNote, KeyAction, NoteEntry};
@@ -33,7 +35,7 @@ pub const EQ_CURVE_POINTS: usize = 192;
 pub enum Audio {
     On(Box<Engine>),
     /// The message says what's missing. Editing and exporting still work.
-    Off { message: String },
+    Off { message: Message },
 }
 
 /// A new note, as the interface describes it.
@@ -68,7 +70,9 @@ pub struct AppCore {
     /// The song has gone over full scale since playing last began.
     song_over: bool,
     unsaved_since: Option<Instant>,
-    save_error: Option<String>,
+    save_error: Option<Message>,
+    /// The language every text this hands out is in.
+    language: Language,
     /// Where the song is when stopped, and also the only clock when audio is off.
     position: Tick,
     playing: bool,
@@ -99,6 +103,7 @@ impl AppCore {
             song_over: false,
             unsaved_since: None,
             save_error: None,
+            language: Language::default(),
             position: 0,
             playing: false,
             recording: false,
@@ -108,6 +113,23 @@ impl AppCore {
             probe,
             recording_track: None,
         }
+    }
+
+    pub fn language(&self) -> Language {
+        self.language
+    }
+
+    /// Changes the language of everything handed out from now on. The song, undo, the engine and
+    /// playback don't notice. The next song view carries every track again, since their sound names
+    /// may read differently.
+    pub fn set_language(&mut self, language: Language) {
+        self.language = language;
+        self.shown = None;
+    }
+
+    /// A message in the current language.
+    fn say(&self, message: Message) -> String {
+        message.render(self.language)
     }
 
     fn send(&mut self, command: Command) {
@@ -150,14 +172,14 @@ impl AppCore {
 
     pub fn create_project(&mut self, folder: &Path) -> Result<SongView, String> {
         self.flush_save();
-        let song = file::create(folder)?;
+        let song = file::create(folder, self.language).map_err(|m| self.say(m))?;
         self.load(folder, song);
         Ok(self.song_view())
     }
 
     pub fn open_project(&mut self, folder: &Path) -> Result<SongView, String> {
         self.flush_save();
-        let song = file::open(folder)?;
+        let song = file::open(folder).map_err(|m| self.say(m))?;
         self.load(folder, song);
         Ok(self.song_view())
     }
@@ -194,7 +216,7 @@ impl AppCore {
     }
 
     pub fn save_finished(&mut self, result: std::io::Result<()>) {
-        self.save_error = result.err().map(|e| format!("Your latest changes couldn't be saved: {e}."));
+        self.save_error = result.err().map(|e| Message::SaveFailed { error: e.to_string() });
         if self.save_error.is_some() && self.unsaved_since.is_none() {
             // Try again next time round, in case the problem clears.
             self.unsaved_since = Some(Instant::now());
@@ -234,19 +256,19 @@ impl AppCore {
                 Some(shown) => !shown.tracks.iter().any(|old| Arc::ptr_eq(old, t)),
                 None => true,
             })
-            .map(|t| TrackView::from(t.as_ref()))
+            .map(|t| TrackView::new(t, self.language))
             .collect();
         let view = SongView {
             bpm: song.tempo.bpm(),
-            key: KeyView::from(song.key),
+            key: KeyView::new(song.key, self.language),
             rate: song.rate,
             end_tick: song.end_tick(),
             track_order: track_order(song),
             changed_tracks,
-            chords: song.chords.iter().map(|c| ChordView::new(c, song.key)).collect(),
+            chords: song.chords.iter().map(|c| ChordView::new(c, song.key, self.language)).collect(),
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
-            save_error: self.save_error.clone(),
+            save_error: self.save_error.as_ref().map(|m| m.render(self.language)),
         };
         self.shown = Some(song.clone());
         view
@@ -267,31 +289,26 @@ impl AppCore {
     }
 
     /// Which tracks are heard, for saying what Play does.
-    fn heard_tracks(&self, tick: Tick) -> String {
-        let named = |flag: usize| -> Vec<&str> {
+    fn heard_tracks(&self, tick: Tick) -> Heard {
+        let named = |flag: usize| -> Vec<String> {
             let on = self.song.tracks.iter().filter(|t| t.value_at(flag, tick) >= ON);
-            on.map(|t| t.name.as_str()).collect()
+            on.map(|t| t.name.clone()).collect()
         };
         let (soloed, muted) = (named(index::TRACK_SOLO), named(index::TRACK_MUTE));
         if !soloed.is_empty() {
-            format!("only {}", soloed.join(", "))
+            Heard::Only(soloed)
         } else if muted.len() == self.song.tracks.len() {
-            "nothing, every track is muted".to_string()
+            Heard::Nothing
         } else if !muted.is_empty() {
-            format!("all tracks except {}", muted.join(", "))
+            Heard::AllExcept(muted)
         } else {
-            "all tracks".to_string()
+            Heard::All
         }
     }
 
     fn plays_sentence(&self, tick: Tick) -> String {
-        let at = BarPosition::from_tick(tick);
-        let heard = self.heard_tracks(tick);
-        if self.playing {
-            format!("Playing {heard}, from bar {}", at.bar)
-        } else {
-            format!("Plays: {heard}, from bar {}", at.bar)
-        }
+        let bar = BarPosition::from_tick(tick).bar;
+        self.say(Message::Plays { playing: self.playing, heard: self.heard_tracks(tick), bar })
     }
 
     /// Peaks since the last call, and whether the song has gone over since playing began.
@@ -327,7 +344,7 @@ impl AppCore {
     /// Worked out at the rate being heard, whether or not the EQ is bypassed.
     pub fn eq_curve(&self, track: TrackId) -> Result<Vec<f32>, String> {
         let at = self.current_tick();
-        let track = self.song.track(track).ok_or("That track no longer exists.")?;
+        let track = self.song.track(track).ok_or_else(|| self.say(Message::TrackGone))?;
         let frequencies: Vec<f32> = (0..EQ_CURVE_POINTS)
             .map(|i| shown_frequency(i as f32 / (EQ_CURVE_POINTS - 1) as f32))
             .collect();
@@ -356,7 +373,7 @@ impl AppCore {
                 let s = engine.status();
                 if s.server_gone {
                     AudioView {
-                        off_message: Some(engine.stopped_message().to_string()),
+                        off_message: Some(self.say(engine.stopped_message())),
                         buffer: 0,
                         rate: s.rate,
                         latency_ms: 0.0,
@@ -376,7 +393,7 @@ impl AppCore {
                 }
             }
             Audio::Off { message } => AudioView {
-                off_message: Some(message.clone()),
+                off_message: Some(message.render(self.language)),
                 buffer: 0,
                 rate: 0,
                 latency_ms: 0.0,
@@ -409,11 +426,11 @@ impl AppCore {
 
     /// What a note at this position is, against the key and the chord there, if any.
     pub fn describe_note(&self, pitch: u8, tick: Tick) -> String {
-        self.song.key.describe_over(pitch, self.song.chord_at(tick))
+        self.song.key.describe_over(pitch, self.song.chord_at(tick), self.language)
     }
 
     pub fn describe_pitch(&self, pitch: u8) -> String {
-        self.song.key.describe(pitch)
+        self.song.key.describe(pitch, self.language)
     }
 
     // ---- Edits ----
@@ -466,7 +483,7 @@ impl AppCore {
     fn require_track(&self, track: TrackId) -> Result<(), String> {
         match self.song.track(track) {
             Some(_) => Ok(()),
-            None => Err("That track no longer exists.".to_string()),
+            None => Err(self.say(Message::TrackGone)),
         }
     }
 
@@ -474,22 +491,20 @@ impl AppCore {
     fn require_playable(&self, track: TrackId, pitch: u8) -> Result<(), String> {
         self.require_track(track)?;
         if pitch > 127 {
-            return Err(format!("{pitch} isn't a note."));
+            return Err(self.say(Message::NotAPitch { pitch }));
         }
         if self.song.track(track).is_some_and(|t| t.kind == TrackKind::Drums) && DrumSound::from_pitch(pitch).is_none() {
-            return Err("A drum track has no sound for that note.".to_string());
+            return Err(self.say(Message::DrumHasNoSound));
         }
         Ok(())
     }
 
     // ---- Tracks ----
 
-    /// A name no other track has: "Drums", then "Drums 2".
+    /// A name no other track has: "Drums", then "Drums 2". In the current language, and the user's
+    /// to rename from then on.
     fn free_track_name(&self, kind: TrackKind) -> String {
-        let base = match kind {
-            TrackKind::Instrument => "Instrument",
-            TrackKind::Drums => "Drums",
-        };
+        let base = Name::Track(kind).render(self.language);
         let taken = |name: &str| self.song.tracks.iter().any(|t| t.name == name);
         if !taken(base) {
             return base.to_string();
@@ -509,7 +524,7 @@ impl AppCore {
         self.require_track(track)?;
         let name = name.trim();
         if name.is_empty() {
-            return Err("A track needs a name.".to_string());
+            return Err(self.say(Message::TrackNeedsName));
         }
         self.edit(|song| song.track_mut(track).expect("checked above").name = name.to_string());
         Ok(())
@@ -538,16 +553,13 @@ impl AppCore {
     pub fn set_param(&mut self, track: TrackId, id: &str, value: f32) -> Result<(), String> {
         self.require_track(track)?;
         let Some(setting) = index_of(id) else {
-            return Err(format!("There's no setting called {id}."));
+            return Err(self.say(Message::NoSuchSetting { id: id.to_string() }));
         };
         if !value.is_finite() {
-            return Err(format!("That isn't a value for {}.", PARAMS[setting].label));
+            return Err(self.say(Message::BadValueFor { setting }));
         }
         if self.song.track(track).is_some_and(|t| t.lane(id).is_some_and(|l| !l.points.is_empty())) {
-            return Err(format!(
-                "{} is automated, so its lane decides. Change the lane, or remove it to set a fixed value here.",
-                PARAMS[setting].label
-            ));
+            return Err(self.say(Message::SettingAutomated { setting }));
         }
         self.history.before_edit(&self.song);
         let song = Arc::make_mut(&mut self.song);
@@ -566,15 +578,16 @@ impl AppCore {
     fn require_instrument(&self, track: TrackId) -> Result<(), String> {
         match self.song.track(track) {
             Some(t) if t.kind == TrackKind::Instrument => Ok(()),
-            Some(_) => Err("A sound goes on an instrument track. A drum track has its own sounds.".to_string()),
-            None => Err("That track no longer exists.".to_string()),
+            Some(_) => Err(self.say(Message::SoundOnInstrumentOnly)),
+            None => Err(self.say(Message::TrackGone)),
         }
     }
 
-    pub fn choose_sound(&mut self, track: TrackId, name: &str) -> Result<(), String> {
+    /// `id` is the starting sound's English name, which is what the track stores in any language.
+    pub fn choose_sound(&mut self, track: TrackId, id: &str) -> Result<(), String> {
         self.require_instrument(track)?;
-        let Some(sound) = STARTING_SOUNDS.iter().find(|s| s.name == name) else {
-            return Err(format!("There's no starting sound called {name}."));
+        let Some(sound) = StartingSound::stored_as(id) else {
+            return Err(self.say(Message::NoSuchStartingSound { name: id.to_string() }));
         };
         let values = sound.values();
         self.edit(|song| {
@@ -588,15 +601,16 @@ impl AppCore {
         self.require_instrument(track)?;
         let t = self.song.track(track).expect("checked above");
         let from_file = path.file_stem().map(|s| s.to_string_lossy().into_owned());
-        let name = from_file.unwrap_or_else(|| t.sound.clone().unwrap_or_else(|| "Sound".to_string()));
-        save_sound(path, &name, &t.params).map_err(|e| format!("{} can't be written: {e}.", path.display()))?;
+        let name = from_file.unwrap_or_else(|| t.sound.clone().unwrap_or_else(|| Name::Sound.render(self.language).to_string()));
+        save_sound(path, &name, &t.params)
+            .map_err(|e| self.say(Message::CantWrite { path: path.display().to_string(), error: e.to_string() }))?;
         self.edit(|song| song.track_mut(track).expect("checked above").sound = Some(name));
         Ok(())
     }
 
     pub fn load_sound(&mut self, track: TrackId, path: &Path) -> Result<(), String> {
         self.require_instrument(track)?;
-        let (name, values) = load_sound(path)?;
+        let (name, values) = load_sound(path).map_err(|m| self.say(m))?;
         self.edit(|song| {
             apply_sound(song.track_mut(track).expect("checked above"), &name, &values);
         });
@@ -625,7 +639,7 @@ impl AppCore {
         self.require_track(track)?;
         match self.song.track(track).and_then(|t| t.lane(setting)) {
             Some(_) => Ok(()),
-            None => Err("That setting has no lane any more.".to_string()),
+            None => Err(self.say(Message::LaneGone)),
         }
     }
 
@@ -634,7 +648,7 @@ impl AppCore {
     pub fn add_lane(&mut self, track: TrackId, setting: &str) -> Result<(), String> {
         self.require_track(track)?;
         let Some(index) = index_of(setting) else {
-            return Err(format!("There's no setting called {setting}."));
+            return Err(self.say(Message::NoSuchSetting { id: setting.to_string() }));
         };
         if self.song.track(track).is_some_and(|t| t.lane(setting).is_some()) {
             return Ok(());
@@ -659,7 +673,7 @@ impl AppCore {
     pub fn add_lane_point(&mut self, track: TrackId, setting: &str, tick: Tick, value: f32) -> Result<(), String> {
         self.require_lane(track, setting)?;
         if !value.is_finite() {
-            return Err("That isn't a value this setting can have.".to_string());
+            return Err(self.say(Message::BadLaneValue));
         }
         self.edit(|song| {
             let lane = song.track_mut(track).expect("checked above").lane_mut(setting).expect("checked above");
@@ -672,13 +686,13 @@ impl AppCore {
     pub fn move_lane_point(&mut self, track: TrackId, setting: &str, from: Tick, to: Tick, value: f32) -> Result<Tick, String> {
         self.require_lane(track, setting)?;
         if !value.is_finite() {
-            return Err("That isn't a value this setting can have.".to_string());
+            return Err(self.say(Message::BadLaneValue));
         }
         let moved = self.edit(|song| {
             let lane = song.track_mut(track).expect("checked above").lane_mut(setting).expect("checked above");
             lane.move_point(from, to, value)
         });
-        moved.ok_or_else(|| "That point no longer exists.".to_string())
+        moved.ok_or_else(|| self.say(Message::PointGone))
     }
 
     pub fn delete_lane_point(&mut self, track: TrackId, setting: &str, tick: Tick) -> Result<(), String> {
@@ -712,7 +726,7 @@ impl AppCore {
         }
         self.require_track(track)?;
         if change.pitch.is_some_and(|p| p > 127) {
-            return Err("That isn't a note.".to_string());
+            return Err(self.say(Message::NotANote));
         }
         self.edit(|song| {
             let t = song.track_mut(track).expect("checked above");
@@ -950,14 +964,14 @@ impl AppCore {
     /// Starts rendering the song as it stands now. Only one export runs at a time.
     pub fn start_export(&mut self, path: PathBuf) -> Result<(), String> {
         if self.export.as_ref().is_some_and(ExportJob::is_running) {
-            return Err("An export is already running.".to_string());
+            return Err(self.say(Message::ExportBusy));
         }
         self.export = Some(ExportJob::start(self.song.clone(), path));
         Ok(())
     }
 
     pub fn export_status(&self) -> Option<ExportStatus> {
-        self.export.as_ref().map(ExportJob::status)
+        self.export.as_ref().map(|job| job.status(self.language))
     }
 
     pub fn clear_export(&mut self) {
@@ -997,7 +1011,7 @@ mod tests {
     }
 
     fn off() -> Audio {
-        Audio::Off { message: "Audio is off for this test.".to_string() }
+        Audio::Off { message: Message::AudioNoDevice }
     }
 
     fn with_project() -> (AppCore, Folder) {
@@ -1192,7 +1206,7 @@ mod tests {
         assert!(!core.transport_view().playing, "nothing to play through");
         core.add_note(T, note(60, 0)).unwrap();
         let view = core.transport_view();
-        assert_eq!(view.audio.off_message.as_deref(), Some("Audio is off for this test."));
+        assert_eq!(view.audio.off_message, Some(Message::AudioNoDevice.render(Language::English)));
     }
 
     #[test]
@@ -1880,5 +1894,107 @@ mod tests {
         let mut again = AppCore::new(off());
         again.open_project(&f.0).unwrap();
         assert_eq!(again.song.chords, core.song.chords);
+    }
+
+    // ---- Language ----
+
+    const ES: Language = Language::Spanish;
+
+    /// The spec's scenario, without the screen: the song, undo and the transport are untouched.
+    #[test]
+    fn switching_language_keeps_the_song_the_history_and_the_transport() {
+        let (mut core, _f) = with_project();
+        core.add_note(T, note(60, 0)).unwrap();
+        core.add_note(T, note(67, 240)).unwrap();
+        core.seek(TICKS_PER_BAR);
+        let song = core.song.clone();
+        let transport = core.transport_view();
+        let _ = core.song_view();
+
+        core.set_language(ES);
+        assert!(Arc::ptr_eq(&song, &core.song), "the song is the very same");
+        let view = core.song_view();
+        assert_eq!(view.changed_tracks.len(), 1, "every track comes again, for its sound name");
+        assert_eq!(view.key.name, "Do mayor");
+        assert_eq!(view.key.pitch_names[60], "Do4");
+        assert!(view.can_undo);
+        let after = core.transport_view();
+        assert_eq!((after.tick, after.playing, after.recording), (transport.tick, transport.playing, transport.recording));
+        assert_eq!(after.plays, "Va a sonar: todas las pistas, desde el compás 2");
+
+        assert!(core.undo());
+        assert_eq!(notes(&core), [(60, 0, 240)], "undo still undoes the last edit");
+    }
+
+    #[test]
+    fn messages_read_in_the_language_of_the_moment() {
+        let (mut core, _f) = with_project();
+        core.set_language(ES);
+        assert_eq!(core.rename_track(T, " ").unwrap_err(), "Una pista necesita un nombre.");
+        assert!(core.transport_view().audio.off_message.unwrap().starts_with("El sonido está apagado"));
+        assert_eq!(core.describe_pitch(67), "Sol4: la 5.ª de Do mayor");
+
+        core.save_finished(Err(std::io::Error::other("disk full")));
+        assert!(core.song_view().save_error.unwrap().starts_with("No se pudieron guardar"));
+        core.set_language(Language::English);
+        assert!(core.song_view().save_error.unwrap().starts_with("Your latest changes"), "a kept message rereads");
+    }
+
+    #[test]
+    fn new_tracks_and_projects_are_named_in_the_language_of_the_moment() {
+        let folder = Folder::new();
+        let mut core = AppCore::new(off());
+        core.set_language(ES);
+        core.create_project(&folder.0).unwrap();
+        core.add_track(TrackKind::Drums);
+        core.add_track(TrackKind::Drums);
+        core.add_track(TrackKind::Instrument);
+        let names: Vec<String> = core.song.tracks.iter().map(|t| t.name.clone()).collect();
+        assert_eq!(names, ["Melodía", "Batería", "Batería 2", "Instrumento"]);
+    }
+
+    #[test]
+    fn a_starting_sound_is_stored_by_its_id_and_shown_in_the_language_of_the_moment() {
+        let (mut core, _f) = with_project();
+        core.set_language(ES);
+        core.choose_sound(T, "Warm pluck").unwrap();
+        assert_eq!(core.song.track(T).unwrap().sound.as_deref(), Some("Warm pluck"), "the file keeps the id");
+        let view = core.song_view_of_all();
+        let track = &view.changed_tracks[0];
+        assert_eq!((track.sound.as_deref(), track.sound_name.as_deref()), (Some("Warm pluck"), Some("Pulsado cálido")));
+        assert!(core.choose_sound(T, "Pulsado cálido").is_err(), "a translated name isn't an id");
+    }
+
+    /// A project saved before Spanish existed, opened in Spanish and saved again, comes back as it
+    /// was on disk, and its starting sound is found and shown by its Spanish name.
+    #[test]
+    fn an_older_english_project_survives_a_round_trip_through_spanish() {
+        let folder = Folder::new();
+        let mut english = AppCore::new(off());
+        english.create_project(&folder.0).unwrap();
+        english.choose_sound(T, "Warm pluck").unwrap();
+        english.add_note(T, note(64, 0)).unwrap();
+        english.set_key(9, Mode::Minor);
+        english.flush_save();
+        let before = std::fs::read_to_string(folder.0.join("project.json")).unwrap();
+
+        let mut spanish = AppCore::new(off());
+        spanish.set_language(ES);
+        let view = spanish.open_project(&folder.0).unwrap();
+        assert_eq!(view.changed_tracks[0].sound_name.as_deref(), Some("Pulsado cálido"));
+        assert_eq!(view.changed_tracks[0].name, "Melody", "a name in the song is kept as it was");
+        assert_eq!(view.key.name, "La menor");
+        let edited = spanish.song.track(T).unwrap().params.get(index::FILTER_CUTOFF);
+        assert_eq!(edited, 900.0, "the sound is the one it was");
+        // An edit and its undo leave the song as it was, and saving writes it in the same words.
+        spanish.set_tempo(99.0);
+        spanish.undo();
+        spanish.flush_save();
+        let after = std::fs::read_to_string(folder.0.join("project.json")).unwrap();
+        assert_eq!(after, before);
+
+        let mut back = AppCore::new(off());
+        back.open_project(&folder.0).unwrap();
+        assert_eq!(back.song, english.song);
     }
 }

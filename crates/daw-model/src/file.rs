@@ -10,6 +10,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::song::Song;
+use crate::text::{Damage, Language, Message};
 
 pub const FORMAT_VERSION: u32 = 1;
 pub const FILE_NAME: &str = "project.json";
@@ -37,19 +38,15 @@ pub fn to_json(song: &Song) -> String {
 }
 
 /// Reads a project's text, checking its version before looking at anything else in it.
-pub fn from_json(text: &str) -> Result<Song, String> {
-    let damaged = |why: String| format!("This project can't be opened because its file is damaged: {why}.");
-    let version: VersionOnly = serde_json::from_str(text).map_err(|e| damaged(e.to_string()))?;
+pub fn from_json(text: &str) -> Result<Song, Message> {
+    let unreadable = |e: serde_json::Error| Message::ProjectDamaged(Damage::Unreadable(e.to_string()));
+    let version: VersionOnly = serde_json::from_str(text).map_err(unreadable)?;
     if version.format_version > FORMAT_VERSION {
-        return Err(format!(
-            "This project was saved by a newer version of the app (format {}, and this version reads up to {FORMAT_VERSION}). \
-             Update the app to open it. Nothing has been changed.",
-            version.format_version
-        ));
+        return Err(Message::ProjectTooNew { version: version.format_version, supported: FORMAT_VERSION });
     }
-    let project: ProjectIn = serde_json::from_str(text).map_err(|e| damaged(e.to_string()))?;
+    let project: ProjectIn = serde_json::from_str(text).map_err(unreadable)?;
     match project.song.problem() {
-        Some(problem) => Err(damaged(problem)),
+        Some(problem) => Err(Message::ProjectDamaged(Damage::Song(problem))),
         None => Ok(project.song),
     }
 }
@@ -155,29 +152,28 @@ mod platform {
     }
 }
 
-pub fn open(folder: &Path) -> Result<Song, String> {
+pub fn open(folder: &Path) -> Result<Song, Message> {
     let path = folder.join(FILE_NAME);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(format!("{} doesn't hold a project: it has no {FILE_NAME}.", folder.display()));
+            return Err(Message::NoProject { folder: folder.display().to_string(), file: FILE_NAME });
         }
-        Err(e) => return Err(format!("{} can't be read: {e}.", path.display())),
+        Err(e) => return Err(Message::CantRead { path: path.display().to_string(), error: e.to_string() }),
     };
     from_json(&text)
 }
 
-/// Creates a new project in an empty folder, and returns its song.
-pub fn create(folder: &Path) -> Result<Song, String> {
-    let mut entries = fs::read_dir(folder).map_err(|e| format!("{} can't be used: {e}.", folder.display()))?;
+/// Creates a new project in an empty folder, and returns its song. Its first track is named in
+/// `language`, and is the user's to rename like any other.
+pub fn create(folder: &Path, language: Language) -> Result<Song, Message> {
+    let shown = || folder.display().to_string();
+    let mut entries = fs::read_dir(folder).map_err(|e| Message::CantUseFolder { folder: shown(), error: e.to_string() })?;
     if entries.next().is_some() {
-        return Err(format!(
-            "{} isn't empty. A project needs a folder of its own, so nothing else gets mixed up with it.",
-            folder.display()
-        ));
+        return Err(Message::FolderNotEmpty { folder: shown() });
     }
-    let song = Song::new_project();
-    save(folder, &song).map_err(|e| format!("{} can't be written to: {e}.", folder.display()))?;
+    let song = Song::new_project(language);
+    save(folder, &song).map_err(|e| Message::CantWriteTo { folder: shown(), error: e.to_string() })?;
     Ok(song)
 }
 
@@ -315,9 +311,9 @@ mod tests {
     #[test]
     fn a_new_project_needs_an_empty_folder() {
         let folder = Folder::new();
-        let song = create(&folder.0).unwrap();
+        let song = create(&folder.0, Language::English).unwrap();
         assert_eq!(open(&folder.0).unwrap(), song);
-        let e = create(&folder.0).unwrap_err();
+        let e = create(&folder.0, Language::English).unwrap_err().render(Language::English);
         assert!(e.contains("isn't empty"), "{e}");
     }
 
@@ -347,7 +343,7 @@ mod tests {
         let folder = Folder::new();
         let future = r#"{"format_version": 999, "song": {"something": "from the future"}}"#;
         fs::write(folder.0.join(FILE_NAME), future).unwrap();
-        let e = open(&folder.0).unwrap_err();
+        let e = open(&folder.0).unwrap_err().render(Language::English);
         assert!(e.contains("newer version"), "{e}");
         assert_eq!(fs::read_to_string(folder.0.join(FILE_NAME)).unwrap(), future);
     }
@@ -358,7 +354,7 @@ mod tests {
         let text = to_json(&full_song());
         let cut = &text[..text.len() / 2];
         fs::write(folder.0.join(FILE_NAME), cut).unwrap();
-        let e = open(&folder.0).unwrap_err();
+        let e = open(&folder.0).unwrap_err().render(Language::English);
         assert!(e.contains("damaged"), "{e}");
         assert_eq!(fs::read_to_string(folder.0.join(FILE_NAME)).unwrap(), cut);
     }
@@ -367,19 +363,33 @@ mod tests {
     fn well_formed_nonsense_is_refused_too() {
         let mut song = full_song();
         song.rate = 7;
-        let e = from_json(&to_json(&song)).unwrap_err();
+        let e = from_json(&to_json(&song)).unwrap_err().render(Language::English);
         assert!(e.contains("damaged") && e.contains("sample rate"), "{e}");
     }
 
     #[test]
     fn a_folder_without_a_project_says_so() {
         let folder = Folder::new();
-        let e = open(&folder.0).unwrap_err();
+        let e = open(&folder.0).unwrap_err().render(Language::English);
         assert!(e.contains("doesn't hold a project"), "{e}");
     }
 
     #[test]
     fn the_file_carries_its_version() {
         assert!(to_json(&full_song()).contains(&format!("\"format_version\": {FORMAT_VERSION}")));
+    }
+
+    #[test]
+    fn a_new_project_names_its_first_track_in_the_language_of_the_moment() {
+        let folder = Folder::new();
+        let song = create(&folder.0, Language::Spanish).unwrap();
+        assert_eq!(song.tracks[0].name, "Melodía");
+    }
+
+    #[test]
+    fn a_problem_reads_in_spanish_too() {
+        let folder = Folder::new();
+        let e = open(&folder.0).unwrap_err().render(Language::Spanish);
+        assert!(e.contains("no contiene un proyecto"), "{e}");
     }
 }

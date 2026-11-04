@@ -21,6 +21,7 @@
     type Plot,
     type Region,
   } from './eqGeometry';
+  import { num, t } from './i18n/index.svelte';
   import { report, store } from './store.svelte';
 
   /** The EQ curve over the live spectrum, with handles to drag. Every handle's settings also have a
@@ -37,7 +38,7 @@
   const SIDEWAYS_ONLY_DB = 0;
   const LABELS = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
   const HEARD_DB = -85;
-  const POINTING_PROMPT = 'Point at any part of the picture to read what it does.';
+  
 
   let canvas = $state<HTMLCanvasElement>();
   let colors: Colors | null = null;
@@ -50,10 +51,10 @@
 
   const line = $derived.by(() => {
     const band = dragging ?? hovered;
-    if (band) return `${band.name}: ${band.says} Double-click it to put it back.`;
-    const region = pointedRegion;
+    if (band) return `${t.eqGroups[band.id]}: ${t.eqBands[band.id]} ${t.putBack}`;
+    const region = pointedRegion && t.eqRegions[pointedRegion.id];
     if (region) return `${region.name} (${region.term}): ${region.says}`;
-    return POINTING_PROMPT;
+    return t.pointAtPicture;
   });
 
   function defOf(id: string): ParamDef | undefined {
@@ -74,20 +75,18 @@
 
   /** Spoken in place of the picture: what's different from a flat EQ. */
   const summary = $derived.by(() => {
-    if (store.paramDefs.length === 0) return 'EQ';
+    if (store.paramDefs.length === 0) return t.eq;
     const changes = BANDS.flatMap((band) => {
       if (!band.gain) {
         const def = defOf(band.frequency);
         const at = value(band.frequency);
-        return def && at > def.min ? [`${band.name} below ${Math.round(at)} hertz`] : [];
+        return def && at > def.min ? [t.bandBelow(t.eqGroups[band.id], Math.round(at))] : [];
       }
       const gain = value(band.gain);
       if (gain === 0) return [];
-      const direction = gain > 0 ? 'up' : 'down';
-      return [`${band.name} ${direction} ${Math.abs(gain).toFixed(1)} decibels at ${Math.round(value(band.frequency))} hertz`];
+      return [t.bandChange(t.eqGroups[band.id], gain > 0, num(Math.abs(gain), 1), Math.round(value(band.frequency)))];
     });
-    const state = bypassed ? 'Bypassed. ' : '';
-    return `${state}EQ curve over the track's sound. ${changes.length ? changes.join(', ') : 'Flat: nothing is changed.'}`;
+    return t.eqSummary(bypassed, changes);
   });
 
   function draw() {
@@ -314,14 +313,14 @@
 <div class="graph">
   <!-- The list under the picture says the same for keyboards and screen readers. -->
   <div class="regions" aria-hidden="true" style:padding-left={`${GUTTER_LEFT}px`} style:padding-right={`${GUTTER_RIGHT}px`}>
-    {#each REGIONS as region (region.name)}
+    {#each REGIONS as region (region.id)}
       <span
         role="presentation"
         style:flex-grow={share(region)}
         onpointerenter={() => (pointedRegion = region)}
         onpointerleave={() => (pointedRegion = null)}
       >
-        {region.name}
+        {t.eqRegions[region.id].name}
       </span>
     {/each}
   </div>
@@ -340,16 +339,17 @@
     ></canvas>
     <p class="visually-hidden">{summary}</p>
     {#if silent}
-      <p class="quiet">No sound on this track right now. Press Play to see it here.</p>
+      <p class="quiet">{t.noSoundHere}</p>
     {/if}
   </div>
   <p class="says">{line}</p>
   <details>
-    <summary>What each part of the sound does</summary>
+    <summary>{t.whatEachPartDoes}</summary>
     <dl>
-      {#each REGIONS as region (region.name)}
-        <dt>{region.name} <span>({region.term}, {region.from} to {region.to} Hz)</span></dt>
-        <dd>{region.says}</dd>
+      {#each REGIONS as region (region.id)}
+        {@const text = t.eqRegions[region.id]}
+        <dt>{text.name} <span>{t.regionRange(text.term, region.from, region.to)}</span></dt>
+        <dd>{text.says}</dd>
       {/each}
     </dl>
   </details>

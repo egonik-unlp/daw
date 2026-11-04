@@ -4,6 +4,7 @@
   import { api, type LanePoint, type LaneView, type ParamDef } from './api';
   import { fitCanvas, onThemeChange, readColors, type Colors } from './colors';
   import { GUTTER_WIDTH, snapTick, tickOfX, xOfTick } from './geometry';
+  import { num, t } from './i18n/index.svelte';
   import { positionOf, showValue, valueAtPosition } from './paramFormat';
   import { barAndBeat, report, store, TICKS_PER_BAR, TICKS_PER_BEAT } from './store.svelte';
 
@@ -41,7 +42,7 @@
   const snap = $derived(store.entry?.snap ?? true);
   const selectedPoint = $derived(lane.points.find((p) => p.tick === selected) ?? null);
 
-  const lowest = $derived(def.id === 'mix/eq.low_cut' ? 'Off' : undefined);
+  const lowest = $derived(def.id === 'mix/eq.low_cut' ? t.off : undefined);
   const say = (value: number) => showValue(def, value, lowest);
   /** Points can sit between beats, so this says how far between. */
   function place(tick: number): string {
@@ -49,7 +50,7 @@
     if (between === 0) return barAndBeat(tick);
     const bar = Math.floor(tick / TICKS_PER_BAR) + 1;
     const beat = Math.floor((tick % TICKS_PER_BAR) / TICKS_PER_BEAT) + 1;
-    return `bar ${bar} beat ${(beat + between).toFixed(2)}`;
+    return t.barBeat(bar, num(beat + between, 2));
   }
   const describe = (p: LanePoint) => `${place(p.tick)}: ${say(p.value)}`;
 
@@ -329,7 +330,7 @@
         const tick = after && wanted >= after.tick ? Math.floor((start + after.tick) / 2) : wanted;
         if (after && tick === after.tick) break;
         if (current && tick === current.tick) {
-          store.announcement = 'There is no room for another point here.';
+          store.announcement = t.noRoomForPoint;
           break;
         }
         const value = current?.value ?? store.tracks.get(track)?.params[lane.index] ?? def.default;
@@ -341,7 +342,7 @@
       case 'Backspace':
         if (current) {
           deletePoint(current.tick);
-          store.announcement = `Point at ${place(current.tick)} deleted`;
+          store.announcement = t.pointDeleted(place(current.tick));
         }
         break;
       default:
@@ -372,7 +373,7 @@
     class="surface"
     tabindex="0"
     role="application"
-    aria-label={`Lane for ${def.label}. Left and Right choose a point, Shift moves it along the song, Up and Down change it, Enter adds one, Delete removes it.`}
+    aria-label={t.laneHelp(def.label)}
     onkeydown={keyDown}
   >
     <canvas

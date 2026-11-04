@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::Lane;
 use crate::registry::{PARAMS, ParamValues};
+use crate::text::{Language, Name, SongProblem};
 use crate::time::{Tempo, Tick};
 
 pub const DEFAULT_RATE: u32 = 48_000;
@@ -208,39 +209,39 @@ impl Song {
     }
 
     /// What a new project opens with, so the first click makes a sound.
-    pub fn new_project() -> Self {
-        let track = Track::new(TrackId(1), "Melody", TrackKind::Instrument);
+    pub fn new_project(language: Language) -> Self {
+        let track = Track::new(TrackId(1), Name::FirstTrack.render(language), TrackKind::Instrument);
         Self { tracks: vec![Arc::new(track)], ..Self::default() }
     }
 
     /// Why this song can't be a valid project, if it can't.
-    pub fn problem(&self) -> Option<String> {
+    pub fn problem(&self) -> Option<SongProblem> {
         if !(8_000..=384_000).contains(&self.rate) {
-            return Some(format!("its sample rate of {} isn't usable", self.rate));
+            return Some(SongProblem::Rate(self.rate));
         }
         if !(self.tuning_a4_hz.is_finite() && self.tuning_a4_hz > 0.0) {
-            return Some("its tuning isn't usable".to_string());
+            return Some(SongProblem::Tuning);
         }
         if self.key.root > 11 {
-            return Some("its key isn't usable".to_string());
+            return Some(SongProblem::Key);
         }
         if self.chords.iter().any(|c| c.root > 11) {
-            return Some("it has a chord that isn't usable".to_string());
+            return Some(SongProblem::Chord);
         }
         if self.chords.windows(2).any(|w| w[0].start >= w[1].start) {
-            return Some("its chords are out of order".to_string());
+            return Some(SongProblem::ChordsOutOfOrder);
         }
         for (i, t) in self.tracks.iter().enumerate() {
             if self.tracks[..i].iter().any(|other| other.id == t.id) {
-                return Some(format!("two tracks share the id {}", t.id.0));
+                return Some(SongProblem::SharedTrackId(t.id.0));
             }
             let mut ids = HashSet::with_capacity(t.notes.len());
             for n in &t.notes {
                 if n.pitch > 127 || !(0.0..=1.0).contains(&n.strength) {
-                    return Some(format!("track \"{}\" has a note that isn't usable", t.name));
+                    return Some(SongProblem::NoteUnusable { track: t.name.clone() });
                 }
                 if !ids.insert(n.id) {
-                    return Some(format!("track \"{}\" has two notes with one id", t.name));
+                    return Some(SongProblem::SharedNoteId { track: t.name.clone() });
                 }
             }
             for (i, lane) in t.automation.iter().enumerate() {
@@ -248,7 +249,7 @@ impl Song {
                     return Some(problem);
                 }
                 if t.automation[..i].iter().any(|other| other.setting == lane.setting) {
-                    return Some(format!("track \"{}\" has two lanes for one setting", t.name));
+                    return Some(SongProblem::TwoLanes { track: t.name.clone() });
                 }
             }
         }
@@ -294,7 +295,7 @@ mod tests {
 
     #[test]
     fn a_new_project_has_one_instrument_ready_to_write_on() {
-        let s = Song::new_project();
+        let s = Song::new_project(Language::English);
         assert_eq!(s.tracks.len(), 1);
         assert_eq!(s.tracks[0].kind, TrackKind::Instrument);
         assert!(s.tracks[0].notes.is_empty());

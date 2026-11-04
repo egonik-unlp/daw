@@ -3,16 +3,13 @@
   import Control from './Control.svelte';
   import EnvelopeShape from './EnvelopeShape.svelte';
   import HarmonicBars from './HarmonicBars.svelte';
+  import { t } from './i18n/index.svelte';
   import { report, store } from './store.svelte';
 
   /** A synth's sound. It opens on the starting sound and four macros, and each "More" shows another
    *  view of the same settings. How far it's open is remembered per track for the session. */
   const DEEPEST = 3;
-  const MORE_SAYS = [
-    'Harmonics, and how loudness and brightness change over time',
-    'Oscillator, filter, wobble and layers, by their usual names',
-    'Everything else',
-  ];
+  
   const MACROS = ['synth/macro.bright', 'synth/macro.body', 'synth/macro.punch', 'synth/macro.motion'];
   const LOUDNESS = ['synth/amp.attack', 'synth/amp.decay', 'synth/amp.sustain', 'synth/amp.release'];
   const BRIGHTNESS = [
@@ -22,11 +19,7 @@
     'synth/filter_env.sustain',
     'synth/filter_env.release',
   ];
-  const WAVEFORMS: { value: Waveform; name: string }[] = [
-    { value: 'Saw', name: 'Saw' },
-    { value: 'Square', name: 'Square' },
-    { value: 'Triangle', name: 'Triangle' },
-  ];
+  const WAVEFORMS: Waveform[] = ['Saw', 'Square', 'Triangle'];
   const OSCILLATOR = ['synth/harmonic.tilt', 'synth/noise.level'];
   const FILTER = ['synth/filter.cutoff', 'synth/filter.resonance'];
   const LFO = ['synth/lfo.rate', 'synth/lfo.shape', 'synth/lfo.pitch', 'synth/lfo.filter', 'synth/lfo.amp'];
@@ -35,7 +28,7 @@
   const track = $derived(store.currentTrack());
   const level = $derived(track ? (store.soundLevels.get(track.id) ?? 0) : 0);
   const remaining = $derived(store.paramDefs.filter((d) => d.scope === 'Synth' && d.level === DEEPEST));
-  const inFile = $derived(track?.sound && !store.startingSounds.some((s) => s.name === track.sound));
+  const inFile = $derived(track?.sound && !store.startingSounds.some((s) => s.id === track.sound));
 
   const def = (id: string) => store.paramDefs.find((d) => d.id === id);
 
@@ -74,7 +67,7 @@
       const path = await api.pickSoundFile(true);
       if (!path) return;
       store.applySong(await api.saveSound(track.id, path));
-      store.announcement = 'Sound saved';
+      store.announcement = t.soundSaved;
     });
 
   const load = () =>
@@ -83,7 +76,7 @@
       const path = await api.pickSoundFile(false);
       if (!path) return;
       store.applySong(await api.loadSound(track.id, path));
-      store.announcement = `${store.currentTrack()?.sound ?? 'Sound'} loaded`;
+      store.announcement = t.soundLoaded(store.currentTrack()?.soundName ?? t.sound);
     });
 </script>
 
@@ -96,36 +89,36 @@
   {/each}
 {/snippet}
 
-<div class="panel" role="region" aria-label={`Sound of ${track?.name ?? 'this track'}`}>
+<div class="panel" role="region" aria-label={t.soundOf(track?.name ?? t.thisTrack)}>
   {#if track}
     <header>
       <label class="choice">
-        <span>Sound</span>
+        <span>{t.sound}</span>
         <select value={inFile ? '' : (track.sound ?? 'Plain')} onchange={choose}>
-          {#if inFile}<option value="" disabled>{track.sound} (from a file)</option>{/if}
-          {#each store.startingSounds as sound (sound.name)}
-            <option value={sound.name}>{sound.name}</option>
+          {#if inFile}<option value="" disabled>{t.fromFile(track.soundName ?? '')}</option>{/if}
+          {#each store.startingSounds as sound (sound.id)}
+            <option value={sound.id}>{sound.name}</option>
           {/each}
         </select>
       </label>
-      <span class="says">{store.startingSounds.find((s) => s.name === track.sound)?.description ?? ''}</span>
-      <button onclick={save}>Save…</button>
-      <button onclick={load}>Load…</button>
+      <span class="says">{store.startingSounds.find((s) => s.id === track.sound)?.description ?? ''}</span>
+      <button onclick={save}>{t.save}</button>
+      <button onclick={load}>{t.load}</button>
     </header>
 
-    <section class="macros" aria-label="Macros">
+    <section class="macros" aria-label={t.macros}>
       {@render controls(MACROS)}
     </section>
 
     {#if level >= 1}
       <div class="levels">
-        <section aria-label="Harmonics">
-          <h3>Harmonics</h3>
-          <p>The higher tones inside each note, from the note itself upward. They give it its character.</p>
+        <section aria-label={t.harmonics}>
+          <h3>{t.harmonics}</h3>
+          <p>{t.harmonicsIntro}</p>
           <HarmonicBars track={track.id} />
         </section>
-        <section aria-label="Loudness over time">
-          <h3>Loudness over time <span class="term">Amplitude envelope</span></h3>
+        <section aria-label={t.loudnessOverTime}>
+          <h3>{t.loudnessOverTime} <span class="term">{t.amplitudeEnvelope}</span></h3>
           <EnvelopeShape
             attack={store.param(track, 'synth/amp.attack')}
             decay={store.param(track, 'synth/amp.decay')}
@@ -134,8 +127,8 @@
           />
           {@render controls(LOUDNESS)}
         </section>
-        <section aria-label="Brightness over time">
-          <h3>Brightness over time <span class="term">Filter envelope</span></h3>
+        <section aria-label={t.brightnessOverTime}>
+          <h3>{t.brightnessOverTime} <span class="term">{t.filterEnvelope}</span></h3>
           <EnvelopeShape
             attack={store.param(track, 'synth/filter_env.attack')}
             decay={store.param(track, 'synth/filter_env.decay')}
@@ -149,25 +142,25 @@
 
     {#if level >= 2}
       <div class="levels">
-        <section aria-label="Oscillator">
-          <h3>Oscillator</h3>
-          <div class="shapes" role="group" aria-label="Set the harmonics to a basic waveform">
-            {#each WAVEFORMS as shape (shape.value)}
-              <button onclick={() => waveform(shape.value)}>{shape.name}</button>
+        <section aria-label={t.oscillator}>
+          <h3>{t.oscillator}</h3>
+          <div class="shapes" role="group" aria-label={t.setWaveform}>
+            {#each WAVEFORMS as shape (shape)}
+              <button onclick={() => waveform(shape)}>{t.waveforms[shape]}</button>
             {/each}
           </div>
           {@render controls(OSCILLATOR)}
         </section>
-        <section aria-label="Filter">
-          <h3>Filter</h3>
+        <section aria-label={t.filter}>
+          <h3>{t.filter}</h3>
           {@render controls(FILTER)}
         </section>
-        <section aria-label="LFO">
-          <h3>LFO</h3>
+        <section aria-label={t.lfo}>
+          <h3>{t.lfo}</h3>
           {@render controls(LFO)}
         </section>
-        <section aria-label="Unison">
-          <h3>Unison</h3>
+        <section aria-label={t.unison}>
+          <h3>{t.unison}</h3>
           {@render controls(LAYERS)}
         </section>
       </div>
@@ -175,8 +168,8 @@
 
     {#if level >= 3}
       <div class="levels">
-        <section aria-label="Everything else">
-          <h3>Everything else</h3>
+        <section aria-label={t.everythingElse}>
+          <h3>{t.everythingElse}</h3>
           {@render controls(remaining.map((d) => d.id))}
         </section>
       </div>
@@ -184,11 +177,11 @@
 
     <footer>
       {#if level < DEEPEST}
-        <button aria-expanded="false" onclick={() => setLevel(level + 1)}>More ▾</button>
-        <span class="says">{MORE_SAYS[level]}</span>
+        <button aria-expanded="false" onclick={() => setLevel(level + 1)}>{t.more}</button>
+        <span class="says">{t.moreSays[level]}</span>
       {/if}
       {#if level > 0}
-        <button aria-expanded="true" onclick={() => setLevel(level - 1)}>Less ▴</button>
+        <button aria-expanded="true" onclick={() => setLevel(level - 1)}>{t.less}</button>
       {/if}
     </footer>
   {/if}

@@ -31,7 +31,7 @@ fn main() {
     let mut engine = match Engine::start(&song(64)) {
         Ok(e) => e,
         Err(message) => {
-            eprintln!("{message}");
+            eprintln!("{}", message.render(daw_model::Language::English));
             std::process::exit(1);
         }
     };

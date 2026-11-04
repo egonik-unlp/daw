@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::registry::{PARAMS, ParamDef, ParamKind, index_of};
+use crate::text::SongProblem;
 use crate::time::Tick;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -102,15 +103,15 @@ impl Lane {
     }
 
     /// Why this lane can't be used, if it can't.
-    pub fn problem(&self) -> Option<String> {
-        let Some(def) = self.def() else {
-            return Some(format!("it automates a setting this version doesn't have ({})", self.setting));
+    pub fn problem(&self) -> Option<SongProblem> {
+        let Some(index) = self.index() else {
+            return Some(SongProblem::UnknownLaneSetting(self.setting.clone()));
         };
         if self.points.windows(2).any(|w| w[0].tick >= w[1].tick) {
-            return Some(format!("the automation of {} is out of order", def.label));
+            return Some(SongProblem::LaneOutOfOrder(index));
         }
         if self.points.iter().any(|p| !p.value.is_finite()) {
-            return Some(format!("the automation of {} has a value that isn't usable", def.label));
+            return Some(SongProblem::LaneValue(index));
         }
         None
     }
@@ -199,7 +200,10 @@ mod tests {
 
     #[test]
     fn a_lane_for_an_unknown_setting_is_a_problem_and_says_which() {
-        assert!(lane("synth/from.the.future", &[]).problem().unwrap().contains("synth/from.the.future"));
+        assert_eq!(
+            lane("synth/from.the.future", &[]).problem(),
+            Some(SongProblem::UnknownLaneSetting("synth/from.the.future".to_string()))
+        );
         assert!(lane("mix/level", &[(5, 0.0), (5, 0.0)]).problem().is_some());
         assert!(lane("mix/level", &[(5, f32::NAN)]).problem().is_some());
         assert_eq!(lane("mix/level", &[(5, 0.0)]).problem(), None);

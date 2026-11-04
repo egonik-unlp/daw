@@ -2,15 +2,12 @@
   import { onMount } from 'svelte';
 
   import { api, type ChordQuality } from './api';
+  import { t } from './i18n/index.svelte';
   import { barAndBeat, report, store } from './store.svelte';
 
   let { start, onClose }: { start: number; onClose: () => void } = $props();
 
-  const QUALITIES: { value: ChordQuality; label: string }[] = [
-    { value: 'Major', label: 'Major' },
-    { value: 'Minor', label: 'Minor' },
-    { value: 'Diminished', label: 'Diminished' },
-  ];
+  const QUALITIES: ChordQuality[] = ['Major', 'Minor', 'Diminished'];
 
   let dialog: HTMLDialogElement;
   const here = $derived(store.song?.chords.find((c) => c.start === start));
@@ -47,10 +44,9 @@
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="chord-title" oncancel={(e) => (e.preventDefault(), onClose())}>
-  <h2 id="chord-title">Chord at {barAndBeat(start)}</h2>
-  <p>It lasts until the next chord. Chords only change the hints: they make no sound and write no notes.</p>
-
-  <h3>In {key?.name}</h3>
+  <h2 id="chord-title">{t.chordAt(barAndBeat(start))}</h2>
+  <p>{t.chordIntro}</p>
+  <h3>{t.inKey(key?.name ?? '')}</h3>
   <div class="choices">
     {#each key?.chords ?? [] as choice (choice.name)}
       <button
@@ -62,10 +58,10 @@
     {/each}
   </div>
 
-  <h3>Any other</h3>
+  <h3>{t.anyOtherChord}</h3>
   <div class="other">
     <label>
-      Root
+      {t.root}
       <select bind:value={root}>
         {#each { length: 12 } as _, pc (pc)}
           <option value={pc}>{rootName(pc)}</option>
@@ -73,19 +69,19 @@
       </select>
     </label>
     <label>
-      Type
+      {t.chordType}
       <select bind:value={quality}>
-        {#each QUALITIES as q (q.value)}
-          <option value={q.value}>{q.label}</option>
+        {#each QUALITIES as q (q)}
+          <option value={q}>{t.qualities[q]}</option>
         {/each}
       </select>
     </label>
-    <button onclick={() => place(root, quality)}>Place</button>
+    <button onclick={() => place(root, quality)}>{t.placeChord}</button>
   </div>
 
   <div class="actions">
-    {#if here}<button onclick={remove}>Remove this chord</button>{/if}
-    <button onclick={onClose}>Cancel</button>
+    {#if here}<button onclick={remove}>{t.removeChord}</button>{/if}
+    <button onclick={onClose}>{t.cancel}</button>
   </div>
 </dialog>
 

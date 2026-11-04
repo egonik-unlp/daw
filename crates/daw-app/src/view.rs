@@ -3,8 +3,11 @@
 
 use daw_model::registry::{Curve, ParamDef};
 use daw_model::macros;
+use daw_model::sound::shown_sound_name;
 use daw_model::theory::pitch_class;
-use daw_model::{Chord, ChordQuality, DrumSound, Key, Lane, LanePoint, Mode, Note, ParamKind, Scope, Song, Track, TrackKind};
+use daw_model::{
+    Chord, ChordQuality, DrumSound, Key, Lane, LanePoint, Language, Mode, Note, Scope, Song, StartingSound, Track, TrackKind,
+};
 use serde::Serialize;
 
 use crate::entry::EntryMode;
@@ -35,8 +38,11 @@ pub struct TrackView {
     /// What each setting really is, macros and all, in the order of [`ParamDefView`]s.
     pub params: Vec<f32>,
     pub automation: Vec<LaneView>,
-    /// The name of the sound last put on this track.
+    /// The sound last put on this track, as the project stores it: a starting sound's id, or the
+    /// name a sound file gave it.
     pub sound: Option<String>,
+    /// That sound's name as it is shown, in the current language for a starting sound.
+    pub sound_name: Option<String>,
 }
 
 /// One setting's lane.
@@ -59,8 +65,16 @@ impl From<&Lane> for LaneView {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StartingSoundView {
+    /// What a track stores and what choosing it sends: its English name, whatever the language.
+    pub id: &'static str,
     pub name: &'static str,
     pub description: &'static str,
+}
+
+impl StartingSoundView {
+    pub fn new(sound: &StartingSound, language: Language) -> Self {
+        Self { id: sound.name, name: sound.name(language), description: sound.description(language) }
+    }
 }
 
 /// Settings that aren't at their fixed value at the current position because of a lane, for controls
@@ -73,8 +87,8 @@ pub struct AutomatedView {
     pub values: Vec<(usize, f32)>,
 }
 
-impl From<&Track> for TrackView {
-    fn from(t: &Track) -> Self {
+impl TrackView {
+    pub fn new(t: &Track, language: Language) -> Self {
         Self {
             id: t.id.0,
             name: t.name.clone(),
@@ -83,6 +97,7 @@ impl From<&Track> for TrackView {
             params: macros::effective(&t.params).0.to_vec(),
             automation: t.automation.iter().map(LaneView::from).collect(),
             sound: t.sound.clone(),
+            sound_name: t.sound.as_deref().map(|stored| shown_sound_name(stored, language)),
         }
     }
 }
@@ -123,19 +138,19 @@ pub struct ChordView {
 }
 
 impl ChordView {
-    pub fn new(chord: &Chord, key: Key) -> Self {
+    pub fn new(chord: &Chord, key: Key, language: Language) -> Self {
         Self {
             start: chord.start,
             root: chord.root,
             quality: chord.quality,
-            name: key.chord_name(chord.root, chord.quality),
+            name: key.chord_name(chord.root, chord.quality, language),
             tones: std::array::from_fn(|pc| chord.contains(pc as u8)),
         }
     }
 }
 
-impl From<Key> for KeyView {
-    fn from(key: Key) -> Self {
+impl KeyView {
+    pub fn new(key: Key, language: Language) -> Self {
         let mut in_key = [false; 12];
         for pitch in 0..12 {
             in_key[pitch_class(pitch) as usize] = key.contains(pitch);
@@ -143,13 +158,13 @@ impl From<Key> for KeyView {
         Self {
             root: key.root,
             mode: key.mode,
-            name: key.name(),
+            name: key.name(language),
             in_key,
-            pitch_names: (0..=127).map(|p| key.pitch_name(p)).collect(),
+            pitch_names: (0..=127).map(|p| key.pitch_name(p, language)).collect(),
             chords: key
                 .chords()
                 .into_iter()
-                .map(|(root, quality)| ChordChoiceView { root, quality, name: key.chord_name(root, quality) })
+                .map(|(root, quality)| ChordChoiceView { root, quality, name: key.chord_name(root, quality, language) })
                 .collect(),
         }
     }
@@ -219,6 +234,7 @@ pub struct ParamDefView {
     pub label: &'static str,
     pub term: &'static str,
     pub description: &'static str,
+    /// A code the interface words, for example `cents` or `Hz`.
     pub unit: &'static str,
     pub min: f32,
     pub max: f32,
@@ -230,22 +246,20 @@ pub struct ParamDefView {
     pub level: u8,
 }
 
-impl From<&ParamDef> for ParamDefView {
-    fn from(p: &ParamDef) -> Self {
+impl ParamDefView {
+    pub fn new(p: &ParamDef, language: Language) -> Self {
+        let text = p.text(language);
         Self {
             id: p.id,
-            label: p.label,
-            term: p.term,
-            description: p.description,
+            label: text.label,
+            term: text.term,
+            description: text.description,
             unit: p.unit,
             min: p.min,
             max: p.max,
             default: p.default,
             exponential: p.curve == Curve::Exponential,
-            options: match p.kind {
-                ParamKind::Continuous => &[],
-                ParamKind::Stepped { options } => options,
-            },
+            options: p.options(language),
             scope: p.scope,
             level: p.level,
         }
@@ -262,10 +276,10 @@ pub struct DrumSoundView {
     pub params: [usize; 4],
 }
 
-impl From<DrumSound> for DrumSoundView {
-    fn from(s: DrumSound) -> Self {
+impl DrumSoundView {
+    pub fn new(s: DrumSound, language: Language) -> Self {
         let first = s.first_param();
-        Self { pitch: s.pitch(), name: s.name(), params: [first, first + 1, first + 2, first + 3] }
+        Self { pitch: s.pitch(), name: s.name(language), params: [first, first + 1, first + 2, first + 3] }
     }
 }
 

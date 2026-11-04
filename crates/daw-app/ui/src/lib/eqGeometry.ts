@@ -1,5 +1,6 @@
 // Where things go on the EQ picture. Across is frequency, evenly by ratio; up and down is how much a
 // band changes the sound. The spectrum behind the curve has its own scale, from silence to full level.
+import type { Catalog } from './i18n/en';
 
 export const LOWEST_HZ = 20;
 export const HIGHEST_HZ = 20_000;
@@ -44,22 +45,20 @@ export function levelToY(p: Plot, db: number): number {
   return height * (Math.max(SPECTRUM_FLOOR_DB, Math.min(0, db)) / SPECTRUM_FLOOR_DB);
 }
 
+/** A part of the sound. What it is called and what it does are in the catalog, under `eqRegions`. */
 export interface Region {
-  name: string;
-  term: string;
+  id: keyof Catalog['eqRegions'];
   from: number;
   to: number;
-  says: string;
 }
 
-/** What each part of the sound does, in plain words. */
 export const REGIONS: Region[] = [
-  { name: 'Rumble', term: 'Sub-bass', from: 20, to: 60, says: 'Felt more than heard. Usually safe to remove, except on a kick or a bass.' },
-  { name: 'Weight', term: 'Bass', from: 60, to: 250, says: 'What makes bass and kick feel big. Too much sounds boomy.' },
-  { name: 'Body', term: 'Low mids', from: 250, to: 800, says: 'The warmth of most instruments. Too much sounds muddy or boxy.' },
-  { name: 'Character', term: 'Mids', from: 800, to: 2500, says: 'What makes an instrument recognisable. Too much sounds nasal.' },
-  { name: 'Presence', term: 'Upper mids', from: 2500, to: 6000, says: 'Makes a sound feel close and clear. Too much sounds harsh.' },
-  { name: 'Air', term: 'Highs', from: 6000, to: 20000, says: 'Sparkle and openness. Too much sounds hissy.' },
+  { id: 'rumble', from: 20, to: 60 },
+  { id: 'weight', from: 60, to: 250 },
+  { id: 'body', from: 250, to: 800 },
+  { id: 'character', from: 800, to: 2500 },
+  { id: 'presence', from: 2500, to: 6000 },
+  { id: 'air', from: 6000, to: 20000 },
 ];
 
 export function regionAt(hz: number): Region {
@@ -67,17 +66,17 @@ export function regionAt(hz: number): Region {
 }
 
 /** A band's handle on the picture. A low cut has no height of its own, so it only moves sideways. */
+/** Its name is the catalog's `eqGroups[id]`, and what dragging it does is `eqBands[id]`. */
 export interface Band {
-  name: string;
+  id: keyof Catalog['eqBands'];
   frequency: string;
   gain: string | null;
-  says: string;
 }
 
 export const BANDS: Band[] = [
-  { name: 'Remove lows', frequency: 'mix/eq.low_cut', gain: null, says: 'Drag sideways to remove everything lower than this.' },
-  { name: 'Lows', frequency: 'mix/eq.low_shelf.freq', gain: 'mix/eq.low_shelf.gain', says: 'Drag up or down to change everything lower than this.' },
-  { name: 'First band', frequency: 'mix/eq.peak1.freq', gain: 'mix/eq.peak1.gain', says: 'Drag to make one part of the sound louder or quieter.' },
-  { name: 'Second band', frequency: 'mix/eq.peak2.freq', gain: 'mix/eq.peak2.gain', says: 'Drag to make another part of the sound louder or quieter.' },
-  { name: 'Highs', frequency: 'mix/eq.high_shelf.freq', gain: 'mix/eq.high_shelf.gain', says: 'Drag up or down to change everything higher than this.' },
+  { id: 'lowCut', frequency: 'mix/eq.low_cut', gain: null },
+  { id: 'lows', frequency: 'mix/eq.low_shelf.freq', gain: 'mix/eq.low_shelf.gain' },
+  { id: 'first', frequency: 'mix/eq.peak1.freq', gain: 'mix/eq.peak1.gain' },
+  { id: 'second', frequency: 'mix/eq.peak2.freq', gain: 'mix/eq.peak2.gain' },
+  { id: 'highs', frequency: 'mix/eq.high_shelf.freq', gain: 'mix/eq.high_shelf.gain' },
 ];

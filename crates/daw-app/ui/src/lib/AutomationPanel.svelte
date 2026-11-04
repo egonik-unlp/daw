@@ -2,6 +2,7 @@
   import { api, type ParamDef } from './api';
   import AutomationLane from './AutomationLane.svelte';
   import { GUTTER_WIDTH } from './geometry';
+  import { t } from './i18n/index.svelte';
   import { showValue } from './paramFormat';
   import { DEFAULT_BARS, report, store, TICKS_PER_BAR } from './store.svelte';
 
@@ -9,7 +10,7 @@
   const MIN_TICKS_PER_PIXEL = 0.5;
   const MAX_TICKS_PER_PIXEL = 200;
   /** Settings a kind of track makes no sound with aren't offered, as they could do nothing. */
-  const SCOPE_NAMES = { Synth: 'Sound', Drum: 'Drum sounds', Mix: 'Mix' } as const;
+
 
   const track = $derived(store.currentTrack());
   const lanes = $derived(track?.automation ?? []);
@@ -19,7 +20,7 @@
       d.scope === 'Mix' || (track.kind === 'Drums' ? d.scope === 'Drum' : d.scope === 'Synth');
     const free = store.paramDefs.filter((d) => usable(d) && !track.automation.some((l) => l.setting === d.id));
     return (['Mix', 'Synth', 'Drum'] as const)
-      .map((scope) => ({ name: SCOPE_NAMES[scope], defs: free.filter((d) => d.scope === scope) }))
+      .map((scope) => ({ scope, name: t.scopes[scope], defs: free.filter((d) => d.scope === scope) }))
       .filter((g) => g.defs.length > 0);
   });
 
@@ -83,23 +84,23 @@
   const defOf = (id: string) => store.paramDefs.find((d) => d.id === id);
   const nowOf = (def: ParamDef) => {
     if (!track) return '';
-    const lowest = def.id === 'mix/eq.low_cut' ? 'Off' : undefined;
+    const lowest = def.id === 'mix/eq.low_cut' ? t.off : undefined;
     return showValue(def, store.param(track, def.id), lowest);
   };
 </script>
 
-<div class="panel" role="region" aria-label={`Automation of ${track?.name ?? 'this track'}`} bind:clientWidth={width} onwheel={wheel}>
+<div class="panel" role="region" aria-label={t.automationOf(track?.name ?? t.thisTrack)} bind:clientWidth={width} onwheel={wheel}>
   {#if track}
     <header>
       <div>
-        <h3>Changes over the song <span class="term">Automation</span></h3>
-        <p>Click or drag in a lane to draw a change. Drag a point to move it. Right-click a point to delete it.</p>
+        <h3>{t.changesOverSong} <span class="term">{t.automation}</span></h3>
+        <p>{t.automationIntro}</p>
       </div>
       <label>
-        <span>Add a lane</span>
+        <span>{t.addLane}</span>
         <select onchange={addLane} value="">
-          <option value="" disabled>Choose a setting…</option>
-          {#each groups as group (group.name)}
+          <option value="" disabled>{t.chooseSetting}</option>
+          {#each groups as group (group.scope)}
             <optgroup label={group.name}>
               {#each group.defs as def (def.id)}
                 <option value={def.id}>{def.label} ({def.term})</option>
@@ -111,9 +112,7 @@
     </header>
 
     {#if lanes.length === 0}
-      <p class="empty">
-        Nothing on this track changes over the song yet. Choose a setting above, or press Automate on any control.
-      </p>
+      <p class="empty">{t.noLanes}</p>
     {/if}
 
     <ul class="lanes">
@@ -123,9 +122,9 @@
           <li>
             <div class="title">
               <h4>{def.label} <span class="term">{def.term}</span></h4>
-              <output aria-label={`${def.label} now`}>{lane.points.length ? nowOf(def) : 'Fixed'}</output>
-              <button aria-label={`Remove the lane for ${def.label}`} onclick={() => removeLane(lane.setting)}>
-                Remove lane
+              <output aria-label={t.settingNow(def.label)}>{lane.points.length ? nowOf(def) : t.fixed}</output>
+              <button aria-label={t.removeLaneFor(def.label)} onclick={() => removeLane(lane.setting)}>
+                {t.removeLane}
               </button>
             </div>
             <AutomationLane track={track.id} {lane} {def} {startTick} {ticksPerPixel} />
@@ -148,15 +147,22 @@
     background: var(--bg);
   }
 
+  /* The setting list is as wide as its longest name, which in Spanish can crowd out the heading:
+     past that point the list moves under it instead. */
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-end;
-    gap: 16px;
+    gap: 8px 16px;
   }
 
   header > div {
-    flex: 1;
+    flex: 1 1 280px;
     min-width: 0;
+  }
+
+  header select {
+    max-width: 100%;
   }
 
   h3 {
@@ -186,6 +192,8 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+    max-width: 100%;
     font-size: 13px;
   }
 

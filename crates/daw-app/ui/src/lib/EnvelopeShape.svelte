@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from './i18n/index.svelte';
+
   /** A picture of how something moves during a note: up, settling to a held level, then fading after
    *  the note ends. Times are drawn on a compressed scale, so short and long ones both show. */
   let { attack, decay, sustain, release }: { attack: number; decay: number; sustain: number; release: number } =
@@ -29,7 +31,7 @@
   });
 </script>
 
-<svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label="The shape these settings make during a note">
+<svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={t.envelopeShape}>
   <polyline points={line} />
 </svg>
 

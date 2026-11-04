@@ -3,6 +3,7 @@
 
   import { api, type NoteView } from './api';
   import { fitCanvas, onThemeChange, readColors, type Colors } from './colors';
+  import { locale, num, t } from './i18n/index.svelte';
   import {
     GUTTER_WIDTH,
     RULER_HEIGHT,
@@ -25,8 +26,7 @@
   const MIN_TICKS_PER_PIXEL = 0.5;
   const MAX_TICKS_PER_PIXEL = 60;
   const STRENGTH_STEP = 0.1;
-  const HELP =
-    'Click a cell to add or remove a hit. Right-click also removes. With this area focused: arrows move, Enter adds or removes, minus and equals change how hard the hit is.';
+  
 
   let canvas: HTMLCanvasElement;
   let colors: Colors;
@@ -134,7 +134,7 @@
     ctx.fillStyle = colors['text-muted'];
     ctx.font = '11px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.fillText('How hard:', 6, top + STRENGTH_HEIGHT / 2 - 8);
+    ctx.fillText(t.howHard, 6, top + STRENGTH_HEIGHT / 2 - 8);
     ctx.fillText(laneName, 6, top + STRENGTH_HEIGHT / 2 + 8);
     ctx.fillStyle = colors.note;
     for (const hit of hits) {
@@ -196,7 +196,7 @@
   }
 
   $effect(() => {
-    void [view, hits, cursor, playhead, grid, lane, lanes];
+    void [view, hits, cursor, playhead, grid, lane, lanes, locale.current];
     requestDraw();
   });
 
@@ -253,13 +253,13 @@
     const existing = hitAt(hits, sound.pitch, tick, grid, snap, ticksPerPixel);
     if (existing) {
       store.applySong(await api.deleteNotes(track.id, [existing.id]));
-      store.announcement = `${sound.name} removed at ${barAndBeat(existing.start)}`;
+      store.announcement = t.hitRemoved(sound.name, barAndBeat(existing.start));
       return;
     }
     const start = cellOf(tick, grid, snap);
     const [, song] = await api.addNote(track.id, { pitch: sound.pitch, start, len: grid });
     store.applySong(song);
-    store.announcement = `${sound.name} added at ${barAndBeat(start)}`;
+    store.announcement = t.hitAdded(sound.name, barAndBeat(start));
     await hear(sound.pitch);
   }
 
@@ -363,14 +363,14 @@
     store.entry = await api.moveCursor(steps);
     const here = store.entry.cursor;
     const under = hitAt(hits, lanePitch, here, grid, snap, ticksPerPixel);
-    store.announcement = `${laneName}, ${barAndBeat(here)}${under ? ', has a hit' : ''}`;
+    store.announcement = `${laneName}, ${barAndBeat(here)}${under ? t.hasHit : ''}`;
     if (!store.transport?.playing) store.transport = await api.seek(here);
   }
 
   function changeLane(by: number) {
     lane = Math.max(0, Math.min(lanes.length - 1, lane + by));
     const under = hitAt(hits, lanePitch, cursor, grid, snap, ticksPerPixel);
-    store.announcement = `${laneName}${under ? ', has a hit' : ''}`;
+    store.announcement = `${laneName}${under ? t.hasHit : ''}`;
   }
 
   async function changeStrength(by: number) {
@@ -378,7 +378,7 @@
     if (!track || !hit) return;
     const strength = Math.max(0, Math.min(1, hit.strength + by));
     store.applySong(await api.changeNote(track.id, hit.id, { strength }));
-    store.announcement = `${laneName} strength ${Math.round(strength * 100)}%`;
+    store.announcement = t.hitStrength(laneName, t.percent(num(Math.round(strength * 100))));
   }
 
   async function keyDown(event: KeyboardEvent) {
@@ -425,26 +425,26 @@
   }
 </script>
 
-<section class="grid" aria-label="Drum grid">
+<section class="grid" aria-label={t.drumGrid}>
   <div class="tools">
     <label>
-      Grid
-      <select value={snap ? grid : 0} onchange={setGrid} aria-label="Grid that hits snap to">
+      {t.grid}
+      <select value={snap ? grid : 0} onchange={setGrid} aria-label={t.gridForHits}>
         <option value={TICKS_PER_BEAT}>1/4</option>
         <option value={TICKS_PER_BEAT / 2}>1/8</option>
         <option value={TICKS_PER_BEAT / 4}>1/16</option>
         <option value={TICKS_PER_BEAT / 8}>1/32</option>
-        <option value={0}>Off</option>
+        <option value={0}>{t.off}</option>
       </select>
     </label>
     <button
       aria-pressed={store.entry?.previews ?? true}
       onclick={async () => (store.entry = await api.setPreviews(!store.entry?.previews))}
-      title="Hear each hit as you add it"
+      title={t.hearHitsTitle}
     >
-      Hear hits
+      {t.hearHits}
     </button>
-    <p class="hint" id="grid-help">{HELP}</p>
+    <p class="hint" id="grid-help">{t.gridHelp}</p>
   </div>
   <!-- As with the piano roll: a focusable surface that handles its own keys. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -452,7 +452,7 @@
     class="surface"
     tabindex="0"
     role="application"
-    aria-label={`Drum grid for ${track?.name ?? 'no track'}. ${hits.length} hits.`}
+    aria-label={t.gridLabel(track?.name ?? t.noTrack, hits.length)}
     aria-describedby="grid-help"
     onkeydown={keyDown}
   >

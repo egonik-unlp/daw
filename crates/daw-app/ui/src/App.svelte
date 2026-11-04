@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
 
   import { api, type AppState } from './lib/api';
+  import { t } from './lib/i18n/index.svelte';
   import AutomationPanel from './lib/AutomationPanel.svelte';
   import DrumGrid from './lib/DrumGrid.svelte';
   import DrumSoundPanel from './lib/DrumSoundPanel.svelte';
@@ -9,6 +10,7 @@
   import MixPanel from './lib/MixPanel.svelte';
   import NoteEntryBanner from './lib/NoteEntryBanner.svelte';
   import PianoRoll from './lib/PianoRoll.svelte';
+  import SettingsDialog from './lib/SettingsDialog.svelte';
   import SongOverview from './lib/SongOverview.svelte';
   import SoundPanel from './lib/SoundPanel.svelte';
   import StartScreen from './lib/StartScreen.svelte';
@@ -118,7 +120,7 @@
         return true;
       case 'KeyK':
         if (isDrums) {
-          store.announcement = 'Keyboard entry writes notes, so it works on instrument tracks.';
+          store.announcement = t.keyboardEntryOnDrums;
           return true;
         }
         if (event.shiftKey) store.entry = await api.setEntryMode(store.entry?.mode !== 'chromatic');
@@ -156,7 +158,7 @@
         const key = store.song?.key;
         const notes = store.currentTrack()?.notes;
         const written = notes?.[notes.length - 1];
-        if (written) store.announcement = `${key?.pitchNames[written.pitch]} written`;
+        if (written) store.announcement = t.written(key?.pitchNames[written.pitch] ?? '');
       }
     }
     return true;
@@ -169,7 +171,7 @@
   }
 
   async function keyDown(event: KeyboardEvent) {
-    if (!store.project || store.exportOpen || isTyping(event.target) || belongsToSlider(event)) return;
+    if (!store.project || store.exportOpen || store.settingsOpen || isTyping(event.target) || belongsToSlider(event)) return;
     // Letters go to note entry first, so they don't clash with shortcuts.
     const claim = () => {
       event.preventDefault();
@@ -224,6 +226,7 @@
   }
 
   onMount(() => {
+    api.language().then((view) => store.applyLanguage(view));
     api.paramDefs().then((defs) => (store.paramDefs = defs));
     api.drumSounds().then((sounds) => (store.drumSounds = sounds));
     api.startingSounds().then((sounds) => (store.startingSounds = sounds));
@@ -249,7 +252,7 @@
     {#if store.error}
       <p class="error" role="alert">
         {store.error}
-        <button onclick={() => (store.error = null)}>Dismiss</button>
+        <button onclick={() => (store.error = null)}>{t.dismiss}</button>
       </p>
     {/if}
     <SongOverview />
@@ -269,21 +272,24 @@
         {:else}
           <PianoRoll bind:this={roll} />
         {/if}
-        <div class="tabs" role="tablist" aria-label="What to work on for this track">
+        <div class="tabs" role="tablist" aria-label={t.tabsLabel}>
           <button role="tab" aria-selected={panel === 'notes'} onclick={() => (store.panel = 'notes')}>
-            {isDrums ? 'Beat' : 'Notes'}
+            {isDrums ? t.tabBeat : t.tabNotes}
           </button>
-          <button role="tab" aria-selected={panel === 'sound'} onclick={() => (store.panel = 'sound')}>Sound</button>
-          <button role="tab" aria-selected={panel === 'mix'} onclick={() => (store.panel = 'mix')}>Mix</button>
-          <button role="tab" aria-selected={panel === 'automation'} onclick={() => (store.panel = 'automation')}>Automation</button>
+          <button role="tab" aria-selected={panel === 'sound'} onclick={() => (store.panel = 'sound')}>{t.tabSound}</button>
+          <button role="tab" aria-selected={panel === 'mix'} onclick={() => (store.panel = 'mix')}>{t.tabMix}</button>
+          <button role="tab" aria-selected={panel === 'automation'} onclick={() => (store.panel = 'automation')}>
+            {t.tabAutomation}
+          </button>
         </div>
       </div>
     </div>
     <footer>
-      <button class="link" onclick={closeProject}>Close project</button>
+      <button class="link" onclick={closeProject}>{t.closeProject}</button>
     </footer>
   </div>
   {#if store.exportOpen}<ExportDialog />{/if}
+  {#if store.settingsOpen}<SettingsDialog />{/if}
 {:else}
   <StartScreen onOpened={apply} />
 {/if}

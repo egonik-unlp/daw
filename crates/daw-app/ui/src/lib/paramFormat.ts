@@ -1,5 +1,6 @@
 // A setting's value as a control position and as words. Shared by everything that shows one.
 import type { ParamDef } from './api';
+import { num, t } from './i18n/index.svelte';
 
 export function positionOf(def: ParamDef, value: number): number {
   const clamped = Math.min(def.max, Math.max(def.min, value));
@@ -22,23 +23,23 @@ export function showValue(def: ParamDef, value: number, lowest?: string): string
   const size = Math.abs(value);
   switch (def.unit) {
     case 'dB':
-      return `${minus}${size.toFixed(1)} dB`;
+      return `${minus}${num(size, 1)} dB`;
     case 'Hz':
-      return size >= 1000 ? `${(size / 1000).toFixed(2)} kHz` : `${size.toFixed(0)} Hz`;
+      return size >= 1000 ? `${num(size / 1000, 2)} kHz` : `${num(size)} Hz`;
     case 's':
-      if (size < 0.01) return `${(size * 1000).toFixed(1)} ms`;
-      return size < 1 ? `${(size * 1000).toFixed(0)} ms` : `${size.toFixed(2)} s`;
+      if (size < 0.01) return `${num(size * 1000, 1)} ms`;
+      return size < 1 ? `${num(size * 1000)} ms` : `${num(size, 2)} s`;
     case ':1':
-      return `${size.toFixed(1)}:1`;
+      return `${num(size, 1)}:1`;
     case 'Q':
-      return size.toFixed(1);
+      return num(size, 1);
     case '±': {
       const amount = Math.round(value * 100);
       return amount > 0 ? `+${amount}` : amount < 0 ? `−${-amount}` : '0';
     }
     case '':
-      return `${Math.round(positionOf(def, value) * 100)}%`;
+      return t.percent(num(Math.round(positionOf(def, value) * 100)));
     default:
-      return `${minus}${size.toFixed(1)} ${def.unit}`;
+      return `${minus}${num(size, 1)} ${t.units[def.unit] ?? def.unit}`;
   }
 }
