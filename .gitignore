@@ -1,0 +1,4 @@
+/target
+/spikes/ui-tech/target
+node_modules/
+/crates/daw-app/ui/dist/

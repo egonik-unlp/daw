@@ -1,0 +1,21 @@
+[package]
+name = "daw-engine"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+daw-model.workspace = true
+daw-dsp.workspace = true
+log = "0.4"
+rtrb = "0.4.0"
+rustfft = "6.4.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+jack = "0.13.5"
+libc = "0.2"
+libloading = "0.8.9"
+
+[target."cfg(windows)".dependencies]
+cpal = "0.18.2"
+windows-sys = { version = "0.61.2", features = ["Win32_System_Performance"] }

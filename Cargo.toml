@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# The UI technology test is throwaway code with heavy dependencies (Tauri, WebKitGTK); it builds
+# on its own so the product crates never depend on it.
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+daw-model = { path = "crates/daw-model" }
+daw-dsp = { path = "crates/daw-dsp" }
+daw-engine = { path = "crates/daw-engine" }
+
+# Tests render a lot of audio, and unoptimized DSP is far too slow for that.
+[profile.test]
+opt-level = 2

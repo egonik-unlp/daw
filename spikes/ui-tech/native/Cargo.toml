@@ -1,0 +1,10 @@
+[package]
+name = "ui-tech-native"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+softbuffer = "0.4"
+ui-tech-core = { path = "../core" }
+winit = "0.30"

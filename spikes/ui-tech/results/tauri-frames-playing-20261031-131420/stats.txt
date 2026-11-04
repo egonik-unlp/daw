@@ -1,0 +1,11 @@
+rate=48000
+buffer=256
+latency_frames=256
+xruns_total=0
+xruns_measured=0
+callback_mean_us=695.9
+callback_max_us=1027.2
+server_gone=false
+gain=0.05
+peak=0.413567
+output=Built-in Audio Analog Stereo:playback_FL + Built-in Audio Analog Stereo:playback_FR
