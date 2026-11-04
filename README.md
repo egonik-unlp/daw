@@ -18,11 +18,8 @@ It runs on Linux and Windows.
 ## Getting the code
 
 ```sh
-git clone -b add-spanish git@github.com:egonik-unlp/daw.git
+git clone git@github.com:egonik-unlp/daw.git
 ```
-
-`add-spanish` has everything so far: the app, Windows audio, the icon and the Spanish interface.
-`main` doesn't have the last two yet.
 
 ## Building on Linux
 
